@@ -25,21 +25,7 @@ jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-        id: checkout
-      # Push-triggered runs can start before the commit is visible to the
-      # git backend ("couldn't find remote ref <sha>") — wait and retry.
-      - name: 'retry checkout (wait 20s for ref propagation)'
-        if: failure() && steps.checkout.outcome == 'failure'
-        run: sleep 20
-      - uses: actions/checkout@v4
-        id: checkout2
-        if: failure() && steps.checkout.outcome == 'failure'
-      - name: 'retry checkout (wait 40s for ref propagation)'
-        if: failure() && steps.checkout2.outcome == 'failure'
-        run: sleep 40
-      - uses: actions/checkout@v4
-        if: failure() && steps.checkout2.outcome == 'failure'
+      - uses: actions/checkout@v7
       - uses: actions/setup-node@v4
         with:
           node-version: 22
