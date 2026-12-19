@@ -35,8 +35,10 @@ jobs:
           sdk: stable
       - name: npm ci
         run: npm ci
-      - name: 'isomorphic guard (no node: built-ins in src)'
-        run: "! grep -rn 'node:' packages/post-quantum/src"
+      # Match actual import syntax, not any occurrence of the text — doc
+      # comments may legitimately mention the built-in modules by name.
+      - name: 'isomorphic guard (no node: built-ins imported in src)'
+        run: "! grep -rEn \"(from|require\\() ['\\\"]node:\" packages/post-quantum/src"
       - name: typecheck + build + test (shuffled)
         working-directory: packages/post-quantum
         run: |
