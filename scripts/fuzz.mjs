@@ -149,6 +149,10 @@ for (let i = 0; i < N; i++) {
     ['sha3-512', ts.sha3_512, 64, false],
     ['shake128', ts.shake128, 51, true],
     ['shake256', ts.shake256, 97, true],
+    ['sha256', ts.sha256, 32, false],
+    ['sha512', ts.sha512, 64, false],
+    ['hmac-sha256', ts.hmac.bind(null, ts.sha256), 32, false],
+    ['hmac-sha512', ts.hmac.bind(null, ts.sha512), 64, false],
   ]) {
     const n = Math.floor(rand() * 3000);
     expectBytes(
@@ -157,6 +161,28 @@ for (let i = 0; i < N; i++) {
       len,
     );
   }
+}
+
+// --- SLH-DSA invariants (single pass: f-variant signing is seconds-slow) -----
+{
+  const inst = ts.slh_dsa_sha2_128f;
+  const kp = inst.keygen(garbage(inst.lengths.seed));
+  const msg = garbage(Math.floor(rand() * 200));
+  const sig = inst.sign(msg, kp.secretKey);
+  checks++;
+  if (sig.length !== inst.lengths.signature) fail(`slh sig length ${sig.length}`);
+  checks++;
+  if (inst.verify(garbage(sig.length), msg, kp.publicKey) !== false) fail('slh garbage sig verified true');
+  checks++;
+  if (inst.verify(sig.subarray(0, sig.length - 1), msg, kp.publicKey) !== false) {
+    fail('slh truncated sig verified true');
+  }
+  checks++;
+  if (inst.verify(sig, garbage(40), kp.publicKey) !== false) fail('slh wrong msg verified true');
+  expectThrow('slh sk short', () => inst.sign(msg, garbage(kp.secretKey.length - 1)));
+  expectThrow('slh pk short', () => inst.verify(sig, msg, garbage(kp.publicKey.length - 1)));
+  expectThrow('slh seed short', () => inst.keygen(garbage(inst.lengths.seed - 1)));
+  expectBytes('slh hedged sign', () => inst.sign(msg, kp.secretKey), inst.lengths.signature);
 }
 
 // --- Phase B: cross-platform implicit-rejection differential ------------------

@@ -11,8 +11,10 @@
 
 export * from './utils.js';
 export * from './hash.js';
+export * from './sha2.js';
 export * from './ml-kem.js';
 export * from './ml-dsa.js';
+export * from './slh-dsa.js';
 export * from './hybrid.js';
 export { x25519 } from './ec/x25519.js';
 export * from './registry.js';

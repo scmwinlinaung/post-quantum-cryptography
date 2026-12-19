@@ -99,24 +99,36 @@ jobs:
         run: |
           node <<'EOF'
             const { execSync } = require('node:child_process');
-            const local = require('./package.json').version;
+            const pkg = require('./package.json');
+            const local = pkg.version;
             let registry;
             try {
-              registry = execSync(`npm view ${require('./package.json').name} version`, {
+              registry = execSync(`npm view ${pkg.name} version`, {
                 encoding: 'utf8',
               }).trim();
             } catch {
               registry = null; // E404 — first release
             }
-            if (registry === local) {
+            // Plain x.y.z triple compare (this package never uses prerelease
+            // tags): publish when local is strictly newer than the registry,
+            // skip when equal, and fail only when local has fallen behind.
+            const cmp = (a, b) => {
+              const pa = a.split('.').map(Number);
+              const pb = b.split('.').map(Number);
+              for (let i = 0; i < 3; i++) {
+                if (pa[i] !== pb[i]) return pa[i] < pb[i] ? -1 : 1;
+              }
+              return 0;
+            };
+            if (registry === null || cmp(local, registry) > 0) {
+              execSync('npm publish --access public', { stdio: 'inherit' });
+              console.log(`published ${local}${registry === null ? ' (first release)' : ''}`);
+            } else if (cmp(local, registry) === 0) {
               console.log(`${local} is already published — nothing to do`);
-            } else if (registry !== null) {
+            } else {
               throw new Error(
-                `local version ${local} differs from published ${registry} — ` +
+                `local version ${local} is older than published ${registry} — ` +
                   'bump package.json to a fresh version to publish',
               );
-            } else {
-              execSync('npm publish --access public', { stdio: 'inherit' });
-              console.log(`published ${local} (first release)`);
             }
           EOF

@@ -17,6 +17,7 @@ can be validated against each other.
 | Signature | SLH-DSA-SHA2/SHAKE-128f/128s/192f/192s/256f/256s | FIPS 205 |
 | Signature | Falcon-512 / 1024 (+ padded) | Falcon round 3 |
 | Hash | SHA3-256/384/512, SHAKE128/256 (owned FIPS 202 implementation, exported from the root) | FIPS 202 |
+| Hash | SHA-256 / SHA-512 / HMAC (owned FIPS 180-4 / RFC 2104 implementation) | FIPS 180-4 |
 
 HQC is intentionally out of scope (draft spec, no settled standard).
 
@@ -25,7 +26,7 @@ validation regime (official NIST ACVP/CAVP vectors, adversarial tests, and
 byte-for-byte cross-language checks):
 
 - **v0.1.0**: ML-KEM (all sets), ML-DSA (all sets), X25519, X-Wing
-- **v0.2.0**: SLH-DSA (all 12 variants)
+- **v0.2.0**: SLH-DSA (all 12 variants) + SHA-256/SHA-512/HMAC ← this release
 - **v0.3.0**: Falcon
 - **v0.4.0**: P-256/P-384 curve-growing hybrids
 
@@ -64,6 +65,21 @@ const sig = ml_dsa65.sign(message, signer.secretKey); // hedged by default
 // Fixed randomness:
 //   ml_dsa65.sign(message, sk, { extraEntropy: seedBytes })
 const ok = ml_dsa65.verify(sig, message, signer.publicKey); // true
+
+// Signatures (SLH-DSA — stateless hash-based, FIPS 205). All 12 parameter
+// sets: slh_dsa_sha2_128s … slh_dsa_shake_256f. Same shape as ML-DSA.
+const slhSigner = slh_dsa_sha2_128f.keygen(); // optional 48-byte seed (3n)
+const slhSig = slh_dsa_sha2_128f.sign(message, slhSigner.secretKey); // hedged
+// Deterministic (FIPS 205: opt_rand = PK.seed):
+//   slh_dsa_sha2_128f.sign(message, sk, { extraEntropy: false })
+const slhOk = slh_dsa_sha2_128f.verify(slhSig, message, slhSigner.publicKey);
+// Raw-message (internal) interface, FIPS 205 §9.3 — no 0x00‖len‖ctx prefix:
+//   slh_dsa_sha2_128f.internal.sign(message, sk, { extraEntropy })
+
+// Owned SHA-2 hashes + HMAC (FIPS 180-4 / RFC 2104), streaming or one-shot:
+import { sha256, sha512, hmac } from '@winlinaung/post-quantum';
+const digest = sha256(new TextEncoder().encode('hello'));
+const mac = hmac(sha256, keyBytes, part1, part2);
 ```
 
 API conventions shared across every algorithm:

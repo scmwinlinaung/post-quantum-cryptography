@@ -11,7 +11,7 @@ import 'dart:typed_data';
 import 'package:post_quantum_cryptography/post_quantum_cryptography.dart';
 import 'package:test/test.dart';
 
-final goldenFile = File('../../vectors/cross-language/golden-v0.1.0.json');
+final goldenFile = File('../../vectors/cross-language/golden-v0.2.0.json');
 final goldenExists = goldenFile.existsSync();
 
 final kems = {
@@ -23,6 +23,10 @@ final dsas = {
   'ML-DSA-44': mlDsa44,
   'ML-DSA-65': mlDsa65,
   'ML-DSA-87': mlDsa87,
+};
+final slhs = {
+  'SLH-DSA-SHA2-128f': slhDsaSha2_128f,
+  'SLH-DSA-SHAKE-128f': slhDsaShake_128f,
 };
 
 List<Map<String, dynamic>> loadCases() {
@@ -90,12 +94,37 @@ Map<String, String> computeCase(Map<String, dynamic> c) {
         'ssDecap': bytesToHex(kem.decapsulate(r.cipherText, kp.secretKey)),
         'ssRej': bytesToHex(kem.decapsulate(bad, kp.secretKey)),
       };
+    case 'slh-dsa-chain':
+      final slh = slhs[input['set'] as String]!;
+      final msg = hexToBytes(input['msg'] as String);
+      final ctx = hexToBytes(input['ctx'] as String);
+      final rnd = hexToBytes(input['rnd'] as String);
+      final kp = slh.keygen(hexToBytes(input['seed'] as String));
+      final sigDet = slh.sign(msg, kp.secretKey, context: ctx, extraEntropy: false);
+      final sigRnd = slh.sign(msg, kp.secretKey, context: ctx, extraEntropy: rnd);
+      return {
+        'pk': bytesToHex(kp.publicKey),
+        'sk': bytesToHex(kp.secretKey),
+        'sigDet': bytesToHex(sigDet),
+        'sigRnd': bytesToHex(sigRnd),
+        'okDet': '${slh.verify(sigDet, msg, kp.publicKey, context: ctx)}',
+        'okRnd': '${slh.verify(sigRnd, msg, kp.publicKey, context: ctx)}',
+      };
     case 'hash-stream':
       final chunks =
           (input['chunks'] as List).cast<String>().map(hexToBytes).toList();
       return {
         'sha3_256': bytesToHex(sha3_256(chunks)),
         'shake256_64': bytesToHex(shake256(chunks, 64)),
+        'sha256': bytesToHex(sha256(chunks)),
+        'sha512': bytesToHex(sha512(chunks)),
+      };
+    case 'hmac-longkey':
+      final key = hexToBytes(input['key'] as String);
+      final msg = hexToBytes(input['msg'] as String);
+      return {
+        'hmacSha256': bytesToHex(hmac(sha256Hash, key, [msg])),
+        'hmacSha512': bytesToHex(hmac(sha512Hash, key, [msg])),
       };
     default:
       throw StateError('unknown algo ${c['algo']}');
@@ -110,7 +139,7 @@ void main() {
         expect(
           goldenExists,
           isTrue,
-          reason: 'commit vectors/cross-language/golden-v0.1.0.json '
+          reason: 'commit vectors/cross-language/golden-v0.2.0.json '
               '(scripts/gen-golden.mjs)',
         );
       });

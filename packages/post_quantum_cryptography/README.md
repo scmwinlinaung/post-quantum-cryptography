@@ -16,6 +16,7 @@ TypeScript twin [`@winlinaung/post-quantum`](https://www.npmjs.com/package/@winl
 | Signature | SLH-DSA-SHA2/SHAKE-128f/128s/192f/192s/256f/256s | FIPS 205 |
 | Signature | Falcon-512 / 1024 (+ padded) | Falcon round 3 |
 | Hash | SHA3-256/384/512, SHAKE128/256 | FIPS 202 |
+| Hash | SHA-256 / SHA-512 / HMAC | FIPS 180-4 / RFC 2104 |
 
 HQC is intentionally out of scope (draft spec, no settled standard).
 
@@ -24,7 +25,7 @@ validation regime (official NIST ACVP/CAVP vectors, adversarial tests, and
 byte-for-byte cross-language checks):
 
 - **v0.1.0**: ML-KEM (all sets), ML-DSA (all sets), X25519, X-Wing, SHA-3/SHAKE
-- **v0.2.0**: SLH-DSA (all 12 variants)
+- **v0.2.0**: SLH-DSA (all 12 variants) + SHA-256/SHA-512/HMAC ← this release
 - **v0.3.0**: Falcon
 - **v0.4.0**: P-256/P-384 curve-growing hybrids
 
@@ -32,7 +33,7 @@ byte-for-byte cross-language checks):
 
 ```yaml
 dependencies:
-  post_quantum_cryptography: ^0.1.0
+  post_quantum_cryptography: ^0.2.0
 ```
 
 ## Usage
@@ -61,6 +62,21 @@ final sig = dsa.sign(message, signer.secretKey); // hedged by default
 // Fixed randomness:
 //   dsa.sign(message, sk, extraEntropy: seedBytes)
 final ok = dsa.verify(sig, message, signer.publicKey); // true
+
+// Signatures (SLH-DSA — stateless hash-based, FIPS 205). All 12 parameter
+// sets: slhDsaSha2_128s … slhDsaShake_256f. Same shape as ML-DSA.
+final slh = slhDsaSha2_128f;
+final slhSigner = slh.keygen();               // optional 48-byte seed (3n)
+final slhSig = slh.sign(message, slhSigner.secretKey); // hedged by default
+// Deterministic (FIPS 205: opt_rand = PK.seed):
+//   slh.sign(message, sk, extraEntropy: false)
+final slhOk = slh.verify(slhSig, message, slhSigner.publicKey); // true
+// Raw-message (internal) interface, FIPS 205 §9.3 — no 0x00‖len‖ctx prefix:
+//   slh.signInternal(message, sk)
+
+// Owned SHA-2 hashes + HMAC (FIPS 180-4 / RFC 2104), streaming or one-shot:
+final digest = sha256([utf8.encode('hello')]);
+final mac = hmac(sha256Hash, keyBytes, [part1, part2]);
 ```
 
 API conventions shared across every algorithm:

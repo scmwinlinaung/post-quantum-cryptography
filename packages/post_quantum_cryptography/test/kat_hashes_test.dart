@@ -1,8 +1,14 @@
-// Official NIST CAVP ShortMsgKAT sweep (2048 cases per algorithm, including
-// bit-level lengths) against vectors/hashes/. Uses the raw sponge so the
-// padding logic is exercised at exact bit positions. Skips with a message on
-// standalone checkouts so `dart pub publish --dry-run` stays clean.
+// Official NIST vector sweeps against vectors/hashes/:
+//  - CAVP ShortMsgKATs (2048 cases per algorithm, bit-level lengths) for the
+//    Keccak-family, run through the raw sponge so padding is exercised at
+//    exact bit positions;
+//  - ACVP SHA-2 and HMAC-SHA2 AFT groups (SHA2-256/512, HMAC-SHA2-256/512)
+//    for sha256/sha512/hmac, including keys longer than the block size and
+//    truncated MACs.
+// Skips with a message on standalone checkouts so `dart pub publish
+// --dry-run` stays clean.
 
+import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
@@ -65,5 +71,71 @@ void main() {
     runKat('ShortMsgKAT_SHA3-512.txt', () => KeccakSponge(rateBytes: 72, domainByte: 0x06), 64);
     runKat('ShortMsgKAT_SHAKE128.txt', () => KeccakSponge(rateBytes: 168, domainByte: 0x1f), 512);
     runKat('ShortMsgKAT_SHAKE256.txt', () => KeccakSponge(rateBytes: 136, domainByte: 0x1f), 512);
+  });
+
+  group('NIST ACVP SHA-2 / HMAC-SHA2 AFT vectors', () {
+    final hasSha2 = File('${vectorsDir.path}/sha2-256.json').existsSync();
+
+    test('sha2-256.json (ACVP AFT)', () {
+      final doc = jsonDecode(File('${vectorsDir.path}/sha2-256.json').readAsStringSync())
+          as Map<String, dynamic>;
+      final cases = (doc['aft'] as List).cast<Map<String, dynamic>>();
+      expect(cases.length, greaterThanOrEqualTo(500));
+      for (final c in cases) {
+        final len = c['len'] as int;
+        // AFT vectors are byte-aligned; Msg holds ceil(len/8) bytes.
+        final msg = hexToBytes(c['msg'] as String);
+        expect(msg.length, (len + 7) ~/ 8);
+        final out = sha256([msg]);
+        if (len % 8 != 0) {
+          // Partial trailing bits are zero-padded placeholders upstream; hash
+          // the whole byte and require the digest to match only for aligned
+          // cases (kept as a guard if unaligned data ever appears).
+          continue;
+        }
+        if (bytesToHex(out) != (c['md'] as String).toLowerCase()) {
+          fail('len=$len expected=${c['md']} got=${bytesToHex(out)}');
+        }
+      }
+    }, skip: !hasSha2 ? 'sha2 vectors missing: run scripts/fetch-vectors.mjs' : null);
+
+    test('sha2-512.json (ACVP AFT)', () {
+      final doc = jsonDecode(File('${vectorsDir.path}/sha2-512.json').readAsStringSync())
+          as Map<String, dynamic>;
+      final cases = (doc['aft'] as List).cast<Map<String, dynamic>>();
+      expect(cases.length, greaterThanOrEqualTo(1000));
+      for (final c in cases) {
+        final len = c['len'] as int;
+        if (len % 8 != 0) continue;
+        final msg = hexToBytes(c['msg'] as String);
+        final out = sha512([msg]);
+        if (bytesToHex(out) != (c['md'] as String).toLowerCase()) {
+          fail('len=$len expected=${c['md']} got=${bytesToHex(out)}');
+        }
+      }
+    }, skip: !hasSha2 ? 'sha2 vectors missing: run scripts/fetch-vectors.mjs' : null);
+
+    void runHmacKat(String file, Sha2HashFn hashFn) {
+      final doc = jsonDecode(File('${vectorsDir.path}/$file').readAsStringSync())
+          as Map<String, dynamic>;
+      final cases = (doc['aft'] as List).cast<Map<String, dynamic>>();
+      test('$file (${cases.length} cases)', () {
+        for (final c in cases) {
+          final key = hexToBytes(c['key'] as String);
+          final msg = hexToBytes(c['msg'] as String);
+          final macLenBytes = (c['macLen'] as int) ~/ 8;
+          final out = hmac(hashFn, key, [msg]);
+          // ACVP truncates MACs from the left (most-significant bytes first).
+          final truncated = bytesToHex(out).substring(0, macLenBytes * 2);
+          if (truncated != (c['mac'] as String).toLowerCase()) {
+            fail('keyLen=${c['keyLen']} msgLen=${c['msgLen']} macLen=${c['macLen']}'
+                ' expected=${c['mac']} got=$truncated');
+          }
+        }
+      }, skip: !hasSha2 ? 'sha2 vectors missing: run scripts/fetch-vectors.mjs' : null);
+    }
+
+    runHmacKat('hmac-sha2-256.json', sha256Hash);
+    runHmacKat('hmac-sha2-512.json', sha512Hash);
   });
 }

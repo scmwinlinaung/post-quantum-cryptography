@@ -12,6 +12,8 @@
 //
 // Algos:
 //   sha3-256 | sha3-384 | sha3-512 | shake128 | shake256   (+ chunks, outLen)
+//   sha256 | sha512                  (+ chunks)             -> digest
+//   hmac-sha256 | hmac-sha512        (+ key, chunks)        -> digest
 //   ml-kem{512,768,1024}-keygen  (+ seed 64B)          -> ek, dk
 //   ml-kem{...}-encap            (+ ek, m)             -> c, K
 //   ml-kem{...}-decap            (+ dk, c)             -> K
@@ -26,6 +28,8 @@
 //   xwing-keygen                 (+ seed 32B)          -> pk, sk
 //   xwing-encap                  (+ pk, randomness)    -> ct, ss
 //   xwing-decap                  (+ ct, sk)            -> ss
+//   slh-dsa-{sha2-128f,sha2-192f,shake-128f}-keygen (+ seed 3n B, msg, ctx, rnd)
+//                                 -> pk, sk, sig (det), sigHedged, ok, okBad
 //
 // Hash chunks are absorbed one by one to exercise streaming.
 import 'dart:convert';
@@ -101,6 +105,14 @@ Map<String, String> _compute(Map<String, dynamic> c) {
       return {'digest': bytesToHex(shake128(_chunks(c), c['outLen'] as int))};
     case 'shake256':
       return {'digest': bytesToHex(shake256(_chunks(c), c['outLen'] as int))};
+    case 'sha256':
+      return {'digest': bytesToHex(_sha2Stream(Sha256(), _chunks(c)))};
+    case 'sha512':
+      return {'digest': bytesToHex(_sha2Stream(Sha512(), _chunks(c)))};
+    case 'hmac-sha256':
+      return {'digest': bytesToHex(hmac(sha256Hash, _hex(c, 'key'), _chunks(c)))};
+    case 'hmac-sha512':
+      return {'digest': bytesToHex(hmac(sha512Hash, _hex(c, 'key'), _chunks(c)))};
     case 'ml-kem512-keygen':
       return _kemOp(mlKem512, c);
     case 'ml-kem768-keygen':
@@ -128,6 +140,12 @@ Map<String, String> _compute(Map<String, dynamic> c) {
       return _dsaOp(mlDsa87, c);
     case 'xwing-keygen':
       return _xwingOp(c);
+    case 'slh-dsa-sha2-128f-keygen':
+      return _slhOp(slhDsaSha2_128f, c);
+    case 'slh-dsa-sha2-192f-keygen':
+      return _slhOp(slhDsaSha2_192f, c);
+    case 'slh-dsa-shake-128f-keygen':
+      return _slhOp(slhDsaShake_128f, c);
     default:
       throw ArgumentError('unknown algo $algo');
   }
@@ -135,6 +153,13 @@ Map<String, String> _compute(Map<String, dynamic> c) {
 
 List<Uint8List> _chunks(Map<String, dynamic> c) =>
     (c['chunks'] as List).cast<String>().map(hexToBytes).toList();
+
+Uint8List _sha2Stream(Sha2Base h, List<Uint8List> chunks) {
+  for (final c in chunks) {
+    h.update(c);
+  }
+  return h.digest();
+}
 
 Map<String, String> _kemOp(MlKem kem, Map<String, dynamic> c) {
   final kp = kem.keygen(_hex(c, 'seed'));
@@ -190,8 +215,32 @@ Map<String, String> _dsaOp(MlDsa dsa, Map<String, dynamic> c) {
   return out;
 }
 
-Map<String, String> _xwingOp(Map<String, dynamic> c) {
-  final kp = mlKem768X25519.keygen(_hex(c, 'seed'));
+Map<String, String> _slhOp(SlhDsa slh, Map<String, dynamic> c) {
+  final kp = slh.keygen(_hex(c, 'seed'));
+  final ctx = _hex(c, 'ctx');
+  final msg = _hex(c, 'msg');
+  final rnd = _hex(c, 'rnd');
+  final sigHedged = slh.sign(msg, kp.secretKey, context: ctx, extraEntropy: rnd);
+  final sig = slh.sign(msg, kp.secretKey, context: ctx, extraEntropy: false);
+  final ok = slh.verify(sig, msg, kp.publicKey, context: ctx);
+  // A flipped signature bit must verify false on both platforms.
+  final badSig = Uint8List.fromList(sig);
+  badSig[badSig.length ~/ 2] = badSig[badSig.length ~/ 2] ^ 0x01;
+  final badOk = slh.verify(badSig, msg, kp.publicKey, context: ctx);
+  final out = {
+    'pk': bytesToHex(kp.publicKey),
+    'sk': bytesToHex(kp.secretKey),
+    'sig': bytesToHex(sig),
+    'sigHedged': bytesToHex(sigHedged),
+    'ok': '$ok',
+    'okBad': '$badOk',
+  };
+  wipe(kp.publicKey);
+  wipe(kp.secretKey);
+  return out;
+}
+
+Map<String, String> _xwingOp(Map<String, dynamic> c) {  final kp = mlKem768X25519.keygen(_hex(c, 'seed'));
   final xw = mlKem768X25519;
   final r = xw.encapsulate(kp.publicKey, _hex(c, 'randomness'));
   final decap = xw.decapsulate(r.cipherText, kp.secretKey);

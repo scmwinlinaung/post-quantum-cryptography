@@ -14,6 +14,7 @@ import { readFileSync, existsSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { sha3_256, sha3_384, sha3_512, shake128, shake256 } from '../src/hash.js';
+import { sha256, sha512, hmac, Sha256, Sha512 } from '../src/sha2.js';
 import {
   sha3_256 as noble_sha3_256,
   sha3_384 as noble_sha3_384,
@@ -21,6 +22,8 @@ import {
   shake128 as noble_shake128,
   shake256 as noble_shake256,
 } from '@noble/hashes/sha3.js';
+import { sha256 as noble_sha256, sha512 as noble_sha512 } from '@noble/hashes/sha2.js';
+import { hmac as noble_hmac } from '@noble/hashes/hmac.js';
 import { bytesToHex, hexToBytes } from '../src/utils.js';
 
 const VECTORS = resolve(import.meta.dirname, '../../../vectors/hashes');
@@ -130,4 +133,188 @@ describe('owned hash.ts streaming semantics', () => {
     expect(bytesToHex(b)).toBe(bytesToHex(whole.subarray(64)));
     stream.destroy();
   });
+});
+
+// ---------------------------------------------------------------------------
+// Owned SHA-2 (src/sha2.ts, v0.2.0) — differential vs @noble/hashes
+// (devDependency, never shipped). No hand-written fixtures: every expected
+// value comes from the independent reference implementation, and the
+// SLH-DSA ACVP sha2-variant vectors exercise the whole module end-to-end.
+
+function patternMsg(len: number): Uint8Array {
+  const msg = new Uint8Array(len);
+  for (let i = 0; i < len; i++) msg[i] = (i * 11 + 5) & 0xff;
+  return msg;
+}
+
+describe('owned sha2.ts differential vs @noble/hashes', () => {
+  // Lengths straddle the block boundaries (64 for SHA-256, 128 for SHA-512)
+  // where padding flips between one and two compression rounds.
+  const lens = [
+    0, 1, 8, 31, 32, 55, 56, 57, 63, 64, 65, 100, 111, 112, 119, 120, 127, 128, 129, 192, 200, 255,
+    256, 300,
+  ];
+
+  it('sha256/sha512 one-shot matches noble at every boundary length', () => {
+    for (const len of lens) {
+      const msg = patternMsg(len);
+      expect(bytesToHex(sha256(msg)), `sha256 len=${len}`).toBe(bytesToHex(noble_sha256(msg)));
+      expect(bytesToHex(sha512(msg)), `sha512 len=${len}`).toBe(bytesToHex(noble_sha512(msg)));
+    }
+  });
+
+  it('multi-arg one-shot == noble', () => {
+    const a = patternMsg(70);
+    const b = patternMsg(58);
+    const c = patternMsg(200);
+    expect(bytesToHex(sha256(a, b, c))).toBe(bytesToHex(noble_sha256(concat(a, b, c))));
+    expect(bytesToHex(sha512(a, b, c))).toBe(bytesToHex(noble_sha512(concat(a, b, c))));
+  });
+
+  it('streaming equals one-shot across every chunk split', () => {
+    const msg = patternMsg(400);
+    const splits = [[], [0], [1], [63, 1], [64, 64], [127, 1], [128, 1, 127], [300, 100]];
+    for (const sizes of splits) {
+      const h256 = new Sha256();
+      const h512 = new Sha512();
+      let off = 0;
+      for (const size of sizes) {
+        h256.update(msg.subarray(off, off + size));
+        h512.update(msg.subarray(off, off + size));
+        off += size;
+      }
+      h256.update(msg.subarray(off));
+      h512.update(msg.subarray(off));
+      expect(bytesToHex(h256.digest()), `sha256 splits ${sizes}`).toBe(bytesToHex(noble_sha256(msg)));
+      expect(bytesToHex(h512.digest()), `sha512 splits ${sizes}`).toBe(bytesToHex(noble_sha512(msg)));
+    }
+  });
+
+  it('clone mid-stream == uninterrupted; digestInto == digest', () => {
+    const msg = patternMsg(200);
+    for (const [ctor, outputLen, noble] of [
+      [Sha256, 32, noble_sha256],
+      [Sha512, 64, noble_sha512],
+    ] as const) {
+      const a = new ctor();
+      a.update(msg.subarray(0, 70));
+      const b = a.clone();
+      a.update(msg.subarray(70));
+      b.update(msg.subarray(70));
+      const da = a.digest();
+      expect(bytesToHex(da)).toBe(bytesToHex(b.digest()));
+      expect(bytesToHex(da)).toBe(bytesToHex(noble(msg)));
+      const out = new Uint8Array(outputLen);
+      new ctor().update(msg).digestInto(out);
+      expect(bytesToHex(out)).toBe(bytesToHex(noble(msg)));
+    }
+  });
+
+  it('hmac-sha256/hmac-sha512 matches noble across key/message boundary lengths', () => {
+    // Key lengths straddle the block sizes (64/128) to force the long-key
+    // hash-first path, plus the empty-key edge.
+    for (const keyLen of [0, 1, 16, 32, 63, 64, 65, 100, 127, 128, 129, 200]) {
+      const key = patternMsg(keyLen);
+      for (const msgLen of [0, 1, 64, 200]) {
+        const msg = patternMsg(msgLen + keyLen);
+        expect(bytesToHex(hmac(sha256, key, msg)), `h256 key=${keyLen} msg=${msgLen}`).toBe(
+          bytesToHex(noble_hmac(noble_sha256, key, msg)),
+        );
+        expect(bytesToHex(hmac(sha512, key, msg)), `h512 key=${keyLen} msg=${msgLen}`).toBe(
+          bytesToHex(noble_hmac(noble_sha512, key, msg)),
+        );
+      }
+    }
+  });
+
+  it('hmac streaming == one-shot; multi-part == concatenated', () => {
+    const key = patternMsg(42);
+    const msg = patternMsg(150);
+    const st = hmac.create(sha256, key);
+    st.update(msg.subarray(0, 60));
+    st.update(msg.subarray(60, 130));
+    st.update(msg.subarray(130));
+    expect(bytesToHex(st.digest())).toBe(bytesToHex(hmac(sha256, key, msg)));
+    expect(bytesToHex(hmac(sha256, key, msg.subarray(0, 99), msg.subarray(99)))).toBe(
+      bytesToHex(hmac(sha256, key, msg)),
+    );
+    st.destroy();
+  });
+
+  it('single-use enforcement: digest twice throws', () => {
+    const h = hmac.create(sha256, patternMsg(16));
+    h.update(patternMsg(10));
+    h.digest();
+    expect(() => h.digest()).toThrow();
+    expect(() => h.update(patternMsg(5))).toThrow();
+    const one = sha256.create();
+    one.update(patternMsg(3));
+    one.digest();
+    expect(() => one.update(patternMsg(1))).toThrow();
+    expect(() => one.digest()).toThrow();
+  });
+});
+
+function concat(...parts: Uint8Array[]): Uint8Array {
+  const out = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
+  let off = 0;
+  for (const p of parts) {
+    out.set(p, off);
+    off += p.length;
+  }
+  return out;
+}
+
+describe('NIST ACVP SHA-2 / HMAC-SHA2 AFT vectors (owned sha2.ts)', () => {
+  const load = (name: string) => {
+    const p = resolve(VECTORS, name);
+    if (!existsSync(p)) return null;
+    return JSON.parse(readFileSync(p, 'utf8')) as {
+      algorithm: string;
+      aft: Record<string, string | number>[];
+    };
+  };
+
+  it('sha256 vs ACVP SHA2-256 AFT', () => {
+    const doc = load('sha2-256.json');
+    expect(doc, 'run scripts/fetch-vectors.mjs').not.toBeNull();
+    expect(doc!.aft.length).toBeGreaterThanOrEqual(500);
+    for (const c of doc!.aft) {
+      if ((c.len as number) % 8 !== 0) continue;
+      const got = bytesToHex(sha256(hexToBytes(c.msg as string)));
+      expect(got, `len=${c.len}`).toBe((c.md as string).toLowerCase());
+    }
+  });
+
+  it('sha512 vs ACVP SHA2-512 AFT', () => {
+    const doc = load('sha2-512.json');
+    expect(doc, 'run scripts/fetch-vectors.mjs').not.toBeNull();
+    expect(doc!.aft.length).toBeGreaterThanOrEqual(1000);
+    for (const c of doc!.aft) {
+      if ((c.len as number) % 8 !== 0) continue;
+      const got = bytesToHex(sha512(hexToBytes(c.msg as string)));
+      expect(got, `len=${c.len}`).toBe((c.md as string).toLowerCase());
+    }
+  });
+
+  for (const [file, fn, hf] of [
+    ['hmac-sha2-256.json', hmac, sha256],
+    ['hmac-sha2-512.json', hmac, sha512],
+  ] as const) {
+    it(`hmac vs ACVP ${file}`, () => {
+      const doc = load(file);
+      expect(doc, 'run scripts/fetch-vectors.mjs').not.toBeNull();
+      expect(doc!.aft.length).toBeGreaterThanOrEqual(150);
+      for (const c of doc!.aft) {
+        const key = hexToBytes(c.key as string);
+        const msg = hexToBytes(c.msg as string);
+        const macLenBytes = (c.macLen as number) / 8;
+        const full = bytesToHex(fn(hf, key, msg));
+        // ACVP truncates MACs from the left.
+        expect(full.slice(0, macLenBytes * 2), `keyLen=${c.keyLen} msgLen=${c.msgLen}`).toBe(
+          (c.mac as string).toLowerCase(),
+        );
+      }
+    });
+  }
 });

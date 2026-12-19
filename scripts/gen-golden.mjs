@@ -18,7 +18,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
 const CHECK = process.argv.includes('--check');
-const VERSION = '0.1.0';
+const VERSION = '0.2.0';
 const OUT = join(ROOT, 'vectors', 'cross-language', `golden-v${VERSION}.json`);
 
 execSync('npm run build', { cwd: join(ROOT, 'packages', 'post-quantum'), stdio: 'inherit' });
@@ -114,6 +114,30 @@ for (const [set, dsa] of [
   });
 }
 
+// --- SLH-DSA: keygen -> det sign -> fixed-rnd sign -> verify -----------------
+// f-variants keep generation fast; one per hash family covers both contexts.
+for (const [set, slh] of [
+  ['SLH-DSA-SHA2-128f', ts.slh_dsa_sha2_128f],
+  ['SLH-DSA-SHAKE-128f', ts.slh_dsa_shake_128f],
+]) {
+  const kg = acvp('slh-dsa-keygen.json', set);
+  const seed = kg.skSeed + kg.skPrf + kg.pkSeed;
+  const message = Uint8Array.from([0x50, 0x51, 0x43, 0x21, 0x00, 0xff, 0x11, 0x53, 0x4c, 0x48]);
+  const ctx = Uint8Array.from([0x04, 0x05, 0x06]);
+  const rnd = h2b('e9'.repeat(slh.lengths.signRand));
+  const kp = slh.keygen(h2b(seed));
+  const sigDet = slh.sign(message, kp.secretKey, { context: ctx, extraEntropy: false });
+  const sigRnd = slh.sign(message, kp.secretKey, { context: ctx, extraEntropy: rnd });
+  add(`slh-dsa-${set.slice(8).toLowerCase()}-chain`, 'slh-dsa-chain', { set, seed, msg: hex(message), ctx: hex(ctx), rnd: hex(rnd) }, {
+    pk: hex(kp.publicKey),
+    sk: hex(kp.secretKey),
+    sigDet: hex(sigDet),
+    sigRnd: hex(sigRnd),
+    okDet: `${slh.verify(sigDet, message, kp.publicKey, { context: ctx })}`,
+    okRnd: `${slh.verify(sigRnd, message, kp.publicKey, { context: ctx })}`,
+  });
+}
+
 // --- Hash streams (owned TS hash implementation is the value producer) ------
 {
   const chunks = ['00112233445566778899aabbccddeeff', '1234', 'fedcba9876543210'.repeat(8)];
@@ -121,6 +145,18 @@ for (const [set, dsa] of [
   add('hash-stream', 'hash-stream', { chunks }, {
     sha3_256: hex(ts.sha3_256(msg)),
     shake256_64: hex(ts.shake256(msg, { dkLen: 64 })),
+    sha256: hex(ts.sha256(msg)),
+    sha512: hex(ts.sha512(msg)),
+  });
+}
+
+// --- SHA-2 + HMAC: one-shot pins incl. the long-key hash-first path ---------
+{
+  const key = h2b('ab'.repeat(200));
+  const msg = h2b('5a5a'.repeat(130));
+  add('hmac-longkey', 'hmac-longkey', { key: hex(key), msg: hex(msg) }, {
+    hmacSha256: hex(ts.hmac(ts.sha256, key, msg)),
+    hmacSha512: hex(ts.hmac(ts.sha512, key, msg)),
   });
 }
 

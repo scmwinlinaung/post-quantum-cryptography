@@ -86,6 +86,41 @@ let n = 0;
   addCase('sha3-512', 0, undefined, [0]);
 }
 
+// SHA-2 streams straddling the 64/128-byte block boundaries, plus HMAC with
+// long keys (> blockLen: exercises the hash-then-pad path) and short keys.
+{
+  const addSha2 = (algo, totalLen, splits) => {
+    const msg = randomBytes(totalLen);
+    const chunks = [];
+    let off = 0;
+    for (const size of splits) {
+      chunks.push(msg.subarray(off, Math.min(off + size, totalLen)));
+      off += size;
+    }
+    if (off < totalLen) chunks.push(msg.subarray(off));
+    CASES.push({ name: `case${n++}-${algo}-${totalLen}`, algo, chunks: chunks.map(hex) });
+  };
+  addSha2('sha256', 300, [1, 63, 64, 65, 3, 104]);
+  addSha2('sha512', 300, [1, 127, 128, 3, 41]);
+  addSha2('sha256', 64, [63, 1]);
+  addSha2('sha512', 128, [127, 1]);
+  for (const algo of ['hmac-sha256', 'hmac-sha512']) {
+    const keyLen = algo.endsWith('256') ? 200 : 130; // > blockLen: hash-first path
+    CASES.push({
+      name: `case${n++}-${algo}-longkey`,
+      algo,
+      key: hex(randomBytes(keyLen)),
+      chunks: [hex(randomBytes(64)), hex(randomBytes(200))],
+    });
+    CASES.push({
+      name: `case${n++}-${algo}-shortkey`,
+      algo,
+      key: hex(randomBytes(16)),
+      chunks: [hex(randomBytes(1))],
+    });
+  }
+}
+
 const KEMS = { 'ml-kem512': ts.ml_kem512, 'ml-kem768': ts.ml_kem768, 'ml-kem1024': ts.ml_kem1024 };
 const DSAS = { 'ml-dsa44': ts.ml_dsa44, 'ml-dsa65': ts.ml_dsa65, 'ml-dsa87': ts.ml_dsa87 };
 
@@ -141,6 +176,25 @@ for (let i = 0; i < 2; i++) {
     algo: 'xwing-keygen',
     seed: hex(randomBytes(32)),
     randomness: hex(randomBytes(64)),
+  });
+}
+
+// SLH-DSA: one f-variant per hash category (SHA-2-128 all-SHA256, SHA-2-192
+// SHA-512 lanes, SHAKE) — fixed-entropy + deterministic signing, valid and
+// corrupted verification. s-variants are ACVP-covered; cross-check stays fast.
+const SLHS = {
+  'slh-dsa-sha2-128f': ts.slh_dsa_sha2_128f,
+  'slh-dsa-sha2-192f': ts.slh_dsa_sha2_192f,
+  'slh-dsa-shake-128f': ts.slh_dsa_shake_128f,
+};
+for (const [algo, inst] of Object.entries(SLHS)) {
+  CASES.push({
+    name: `case${n++}-${algo}-sign`,
+    algo: `${algo}-keygen`,
+    seed: hex(randomBytes(inst.lengths.seed)),
+    msg: hex(randomBytes(Math.floor(rand() * 100) + 1)),
+    ctx: hex(randomBytes(8)),
+    rnd: hex(randomBytes(inst.lengths.signRand)),
   });
 }
 
@@ -208,6 +262,45 @@ function tsCompute(c) {
         ss: hex(r.sharedSecret),
         ssDecap: hex(ts.ml_kem768_x25519.decapsulate(r.cipherText, kp.secretKey)),
         ssRej: hex(ts.ml_kem768_x25519.decapsulate(bad, kp.secretKey)),
+      };
+    }
+    case 'sha256':
+    case 'sha512':
+      return {
+        digest: hex(hashStream(c.algo === 'sha256' ? ts.sha256 : ts.sha512,
+          c.chunks.map((h) => Uint8Array.from(Buffer.from(h, 'hex'))))),
+      };
+    case 'hmac-sha256':
+    case 'hmac-sha512': {
+      const hf = c.algo.endsWith('256') ? ts.sha256 : ts.sha512;
+      const key = Buffer.from(c.key, 'hex');
+      return {
+        digest: hex(ts.hmac(hf, key, ...c.chunks.map((h) => Uint8Array.from(Buffer.from(h, 'hex'))))),
+      };
+    }
+    case 'slh-dsa-sha2-128f-keygen':
+    case 'slh-dsa-sha2-192f-keygen':
+    case 'slh-dsa-shake-128f-keygen': {
+      const inst = SLHS[c.algo.replace('-keygen', '')];
+      const kp = inst.keygen(Buffer.from(c.seed, 'hex'));
+      const msg = Buffer.from(c.msg, 'hex');
+      const ctx = Buffer.from(c.ctx, 'hex');
+      const sigHedged = inst.sign(msg, kp.secretKey, {
+        context: ctx,
+        extraEntropy: Buffer.from(c.rnd, 'hex'),
+      });
+      const sig = inst.sign(msg, kp.secretKey, { context: ctx, extraEntropy: false });
+      const ok = inst.verify(sig, msg, kp.publicKey, { context: ctx });
+      const badSig = Uint8Array.from(sig);
+      badSig[badSig.length >> 1] = badSig[badSig.length >> 1] ^ 0x01;
+      const okBad = inst.verify(badSig, msg, kp.publicKey, { context: ctx });
+      return {
+        pk: hex(kp.publicKey),
+        sk: hex(kp.secretKey),
+        sig: hex(sig),
+        sigHedged: hex(sigHedged),
+        ok: `${ok}`,
+        okBad: `${okBad}`,
       };
     }
     default:
@@ -278,7 +371,7 @@ try {
     console.error(`cross-check FAILED: ${mismatches} mismatch(es) — PRNG seed ${SEED}`);
     process.exitCode = 1;
   } else {
-    console.log(`cross-check: ${CASES.length} cases agree in both directions (hashes, ML-KEM, X25519, ML-DSA, X-Wing)`);
+    console.log(`cross-check: ${CASES.length} cases agree in both directions (hashes, ML-KEM, X25519, ML-DSA, X-Wing, SLH-DSA)`);
   }
 } finally {
   rmSync(tmp, { recursive: true, force: true });

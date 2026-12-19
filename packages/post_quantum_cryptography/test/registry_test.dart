@@ -67,6 +67,102 @@ void main() {
         HybridKem.sharedSecretLength,
         null,
       ],
+      'slh-dsa-sha2-128s': [
+        slhDsaSha2_128s.seedLength,
+        slhDsaSha2_128s.publicKeyLength,
+        slhDsaSha2_128s.secretKeyLength,
+        null,
+        null,
+        slhDsaSha2_128s.signatureLength,
+      ],
+      'slh-dsa-sha2-128f': [
+        slhDsaSha2_128f.seedLength,
+        slhDsaSha2_128f.publicKeyLength,
+        slhDsaSha2_128f.secretKeyLength,
+        null,
+        null,
+        slhDsaSha2_128f.signatureLength,
+      ],
+      'slh-dsa-sha2-192s': [
+        slhDsaSha2_192s.seedLength,
+        slhDsaSha2_192s.publicKeyLength,
+        slhDsaSha2_192s.secretKeyLength,
+        null,
+        null,
+        slhDsaSha2_192s.signatureLength,
+      ],
+      'slh-dsa-sha2-192f': [
+        slhDsaSha2_192f.seedLength,
+        slhDsaSha2_192f.publicKeyLength,
+        slhDsaSha2_192f.secretKeyLength,
+        null,
+        null,
+        slhDsaSha2_192f.signatureLength,
+      ],
+      'slh-dsa-sha2-256s': [
+        slhDsaSha2_256s.seedLength,
+        slhDsaSha2_256s.publicKeyLength,
+        slhDsaSha2_256s.secretKeyLength,
+        null,
+        null,
+        slhDsaSha2_256s.signatureLength,
+      ],
+      'slh-dsa-sha2-256f': [
+        slhDsaSha2_256f.seedLength,
+        slhDsaSha2_256f.publicKeyLength,
+        slhDsaSha2_256f.secretKeyLength,
+        null,
+        null,
+        slhDsaSha2_256f.signatureLength,
+      ],
+      'slh-dsa-shake-128s': [
+        slhDsaShake_128s.seedLength,
+        slhDsaShake_128s.publicKeyLength,
+        slhDsaShake_128s.secretKeyLength,
+        null,
+        null,
+        slhDsaShake_128s.signatureLength,
+      ],
+      'slh-dsa-shake-128f': [
+        slhDsaShake_128f.seedLength,
+        slhDsaShake_128f.publicKeyLength,
+        slhDsaShake_128f.secretKeyLength,
+        null,
+        null,
+        slhDsaShake_128f.signatureLength,
+      ],
+      'slh-dsa-shake-192s': [
+        slhDsaShake_192s.seedLength,
+        slhDsaShake_192s.publicKeyLength,
+        slhDsaShake_192s.secretKeyLength,
+        null,
+        null,
+        slhDsaShake_192s.signatureLength,
+      ],
+      'slh-dsa-shake-192f': [
+        slhDsaShake_192f.seedLength,
+        slhDsaShake_192f.publicKeyLength,
+        slhDsaShake_192f.secretKeyLength,
+        null,
+        null,
+        slhDsaShake_192f.signatureLength,
+      ],
+      'slh-dsa-shake-256s': [
+        slhDsaShake_256s.seedLength,
+        slhDsaShake_256s.publicKeyLength,
+        slhDsaShake_256s.secretKeyLength,
+        null,
+        null,
+        slhDsaShake_256s.signatureLength,
+      ],
+      'slh-dsa-shake-256f': [
+        slhDsaShake_256f.seedLength,
+        slhDsaShake_256f.publicKeyLength,
+        slhDsaShake_256f.secretKeyLength,
+        null,
+        null,
+        slhDsaShake_256f.signatureLength,
+      ],
     };
     for (final row in algorithms.where((a) => a.implemented)) {
       final lengths = live[row.name];
@@ -86,10 +182,10 @@ void main() {
     }
   });
 
-  test('registry covers exactly the v0.1.0 scope (8 rows)', () {
-    expect(algorithms.length, equals(8));
+  test('registry covers exactly the v0.2.0 scope (20 rows)', () {
+    expect(algorithms.length, equals(20));
     expect(algorithms.every((a) => a.implemented), true,
-        reason: 'v0.1.0 ships only fully validated rows');
+        reason: 'v0.2.0 ships only fully validated rows');
     expect(
       algorithms.map((a) => a.name).toSet(),
       equals({
@@ -101,6 +197,18 @@ void main() {
         'ml-dsa87',
         'x25519',
         'ml-kem768-x25519',
+        'slh-dsa-sha2-128s',
+        'slh-dsa-sha2-128f',
+        'slh-dsa-sha2-192s',
+        'slh-dsa-sha2-192f',
+        'slh-dsa-sha2-256s',
+        'slh-dsa-sha2-256f',
+        'slh-dsa-shake-128s',
+        'slh-dsa-shake-128f',
+        'slh-dsa-shake-192s',
+        'slh-dsa-shake-192f',
+        'slh-dsa-shake-256s',
+        'slh-dsa-shake-256f',
       }),
     );
   });

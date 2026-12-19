@@ -1,5 +1,5 @@
 // Cross-language golden pins: both twins assert byte equality against the
-// SAME committed fixture (vectors/cross-language/golden-v0.1.0.json), so they
+// SAME committed fixture (vectors/cross-language/golden-v0.2.0.json), so they
 // stay pinned together even if a toolchain breaks. The canary proves the
 // comparison detects a corrupted value (the harness can fail).
 
@@ -17,10 +17,15 @@ import {
   x25519,
   sha3_256,
   shake256,
+  slh_dsa_sha2_128f,
+  slh_dsa_shake_128f,
+  sha256,
+  sha512,
+  hmac,
 } from '../src/index.js';
 import { bytesToHex, hexToBytes } from '../src/utils.js';
 
-const GOLDEN = resolve(import.meta.dirname, '../../../vectors/cross-language/golden-v0.1.0.json');
+const GOLDEN = resolve(import.meta.dirname, '../../../vectors/cross-language/golden-v0.2.0.json');
 const goldenExists = existsSync(GOLDEN);
 
 type GoldenCase = {
@@ -41,6 +46,10 @@ const DSAS: Record<string, typeof ml_dsa65> = {
   'ML-DSA-44': ml_dsa44,
   'ML-DSA-65': ml_dsa65,
   'ML-DSA-87': ml_dsa87,
+};
+const SLHS: Record<string, typeof slh_dsa_shake_128f> = {
+  'SLH-DSA-SHA2-128f': slh_dsa_sha2_128f,
+  'SLH-DSA-SHAKE-128f': slh_dsa_shake_128f,
 };
 
 // Recomputes a golden case's outputs with the TS twin; the returned field
@@ -107,6 +116,23 @@ function computeCase(c: GoldenCase): Record<string, string> {
         ssRej: bytesToHex(kem.decapsulate(bad, kp.secretKey)),
       };
     }
+    case 'slh-dsa-chain': {
+      const slh = SLHS[input.set as string]!;
+      const msg = hexToBytes(input.msg as string);
+      const ctx = hexToBytes(input.ctx as string);
+      const rnd = hexToBytes(input.rnd as string);
+      const kp = slh.keygen(hexToBytes(input.seed as string));
+      const sigDet = slh.sign(msg, kp.secretKey, { context: ctx, extraEntropy: false });
+      const sigRnd = slh.sign(msg, kp.secretKey, { context: ctx, extraEntropy: rnd });
+      return {
+        pk: bytesToHex(kp.publicKey),
+        sk: bytesToHex(kp.secretKey),
+        sigDet: bytesToHex(sigDet),
+        sigRnd: bytesToHex(sigRnd),
+        okDet: `${slh.verify(sigDet, msg, kp.publicKey, { context: ctx })}`,
+        okRnd: `${slh.verify(sigRnd, msg, kp.publicKey, { context: ctx })}`,
+      };
+    }
     case 'hash-stream': {
       const chunks = (input.chunks as string[]).map((h) => hexToBytes(h));
       let len = 0;
@@ -120,6 +146,16 @@ function computeCase(c: GoldenCase): Record<string, string> {
       return {
         sha3_256: bytesToHex(sha3_256(msg)),
         shake256_64: bytesToHex(shake256(msg, { dkLen: 64 })),
+        sha256: bytesToHex(sha256(msg)),
+        sha512: bytesToHex(sha512(msg)),
+      };
+    }
+    case 'hmac-longkey': {
+      const key = hexToBytes(input.key as string);
+      const msg = hexToBytes(input.msg as string);
+      return {
+        hmacSha256: bytesToHex(hmac(sha256, key, msg)),
+        hmacSha512: bytesToHex(hmac(sha512, key, msg)),
       };
     }
     default:
@@ -129,10 +165,11 @@ function computeCase(c: GoldenCase): Record<string, string> {
 
 describe('cross-language golden pins (TS side)', () => {
   it('golden fixture exists', () => {
-    expect(goldenExists, 'commit vectors/cross-language/golden-v0.1.0.json (scripts/gen-golden.mjs)').toBe(true);
+    expect(goldenExists, 'commit vectors/cross-language/golden-v0.2.0.json (scripts/gen-golden.mjs)').toBe(true);
   });
 
-  it('every case recomputes byte-exact', () => {
+  it('every case recomputes byte-exact', { timeout: 300_000 }, () => {
+    // SLH-DSA chains sign several f-variant signatures: minutes, not seconds.
     for (const c of load()) {
       const got = computeCase(c);
       for (const [field, want] of Object.entries(c.out)) {

@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.2.0
+
+- SLH-DSA (FIPS 205, ex-SPHINCS+) — all 12 parameter sets (SHA2/SHAKE ×
+  128s/128f/192s/192f/256s/256f): keygen / getPublicKey / sign / verify with
+  hedged, deterministic (`extraEntropy: false` → opt_rand = PK.seed), and
+  fixed-randomness modes, plus the internal raw-message interface
+  (`inst.internal.sign` / `inst.internal.verify`, FIPS 205 §9.3) and
+  ≤ 255-byte contexts on the external interface; verified byte-exact against
+  the committed NIST ACVP keyGen (120), sigGen (84) and sigVer (60) vectors.
+- SHA-256 / SHA-512 / HMAC (FIPS 180-4 / RFC 2104) — owned streaming
+  implementation backing the SLH-DSA SHA2 instantiation; verified against
+  the reference implementation in the test suite and pinned cross-language.
+- Zero runtime dependencies (unchanged); one table-driven core serves all
+  twelve SLH-DSA parameter sets.
+
+
 ## 0.1.0
 
 - ML-KEM-512/768/1024 (FIPS 203) — keygen / encapsulate / decapsulate with
