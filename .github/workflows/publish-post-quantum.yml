@@ -24,7 +24,21 @@ jobs:
     name: Full test regime
     runs-on: ubuntu-latest
     steps:
-      - uses: ./.github/actions/checkout-with-retry
+      - uses: actions/checkout@v4
+        id: checkout
+      # Push-triggered runs can start before the commit is visible to the
+      # git backend ("couldn't find remote ref <sha>") — wait and retry.
+      - name: 'retry checkout (wait 20s for ref propagation)'
+        if: steps.checkout.outcome == 'failure'
+        run: sleep 20
+      - uses: actions/checkout@v4
+        id: checkout2
+        if: steps.checkout.outcome == 'failure'
+      - name: 'retry checkout (wait 40s for ref propagation)'
+        if: steps.checkout2.outcome == 'failure'
+        run: sleep 40
+      - uses: actions/checkout@v4
+        if: steps.checkout2.outcome == 'failure'
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -66,7 +80,21 @@ jobs:
     if: github.event_name == 'workflow_dispatch' || !startsWith(github.event.head_commit.message, 'release:')
     runs-on: ubuntu-latest
     steps:
-      - uses: ./.github/actions/checkout-with-retry
+      - uses: actions/checkout@v4
+        id: checkout
+      # Push-triggered runs can start before the commit is visible to the
+      # git backend ("couldn't find remote ref <sha>") — wait and retry.
+      - name: 'retry checkout (wait 20s for ref propagation)'
+        if: steps.checkout.outcome == 'failure'
+        run: sleep 20
+      - uses: actions/checkout@v4
+        id: checkout2
+        if: steps.checkout.outcome == 'failure'
+      - name: 'retry checkout (wait 40s for ref propagation)'
+        if: steps.checkout2.outcome == 'failure'
+        run: sleep 40
+      - uses: actions/checkout@v4
+        if: steps.checkout2.outcome == 'failure'
       - uses: actions/setup-node@v4
         with:
           node-version: 22
