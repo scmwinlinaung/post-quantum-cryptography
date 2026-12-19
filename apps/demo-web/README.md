@@ -2,7 +2,8 @@
 
 Browser playground for [`@winlinaung/post-quantum`](../../packages/post-quantum)
 — keygen → encapsulate → decapsulate with an implicit-rejection tamper demo,
-ML-DSA signing with hedged/deterministic modes and a tamper-verify demo,
+ML-DSA and SLH-DSA signing (hedged/deterministic modes, tamper-verify demo;
+the minutes-slow SLH-DSA s-variants are omitted from the buttons),
 live SHA-3/SHAKE hashing, and a key/artifact size comparison table.
 
 Everything runs **client-side**: no network calls, no analytics, no state

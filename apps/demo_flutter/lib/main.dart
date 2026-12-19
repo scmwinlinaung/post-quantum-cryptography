@@ -1,7 +1,7 @@
 // PQC chat demo: two simulated parties (Alice and Bob) establish a shared
-// secret with a KEM, then exchange ML-DSA-signed messages. Everything runs
-// locally — this app is a teaching demo for the `post_quantum_cryptography` package, not a
-// real transport.
+// secret with a KEM, then exchange ML-DSA- or SLH-DSA-signed messages.
+// Everything runs locally — this app is a teaching demo for the
+// `post_quantum_cryptography` package, not a real transport.
 
 import 'dart:convert';
 import 'dart:typed_data';
@@ -36,14 +36,64 @@ class ChatMessage {
   ChatMessage({
     required this.sender,
     required this.text,
+    required this.scheme,
     required this.verified,
     required this.sigBytes,
   });
 
   final String sender;
   final String text;
-  final bool verified; // ML-DSA verification result at the receiver
+  final String scheme; // signature scheme the message was signed with
+  final bool verified; // verification result at the receiver
   final int sigBytes;
+}
+
+/// Common signer shape shared by ML-DSA and SLH-DSA so the chat can use
+/// either scheme through one code path.
+abstract class Signer {
+  String get label;
+  int get signatureLength;
+  SigKeyPair keygen();
+  Uint8List sign(Uint8List msg, Uint8List secretKey);
+  bool verify(Uint8List sig, Uint8List msg, Uint8List publicKey);
+}
+
+class MlDsaSigner implements Signer {
+  MlDsaSigner(this._dsa, this.label);
+
+  final MlDsa _dsa;
+  @override
+  final String label;
+  @override
+  int get signatureLength => _dsa.signatureLength;
+
+  @override
+  SigKeyPair keygen() => _dsa.keygen();
+  @override
+  Uint8List sign(Uint8List msg, Uint8List secretKey) =>
+      _dsa.sign(msg, secretKey);
+  @override
+  bool verify(Uint8List sig, Uint8List msg, Uint8List publicKey) =>
+      _dsa.verify(sig, msg, publicKey);
+}
+
+class SlhDsaSigner implements Signer {
+  SlhDsaSigner(this._dsa, this.label);
+
+  final SlhDsa _dsa;
+  @override
+  final String label;
+  @override
+  int get signatureLength => _dsa.signatureLength;
+
+  @override
+  SigKeyPair keygen() => _dsa.keygen();
+  @override
+  Uint8List sign(Uint8List msg, Uint8List secretKey) =>
+      _dsa.sign(msg, secretKey);
+  @override
+  bool verify(Uint8List sig, Uint8List msg, Uint8List publicKey) =>
+      _dsa.verify(sig, msg, publicKey);
 }
 
 /// One step of the key-exchange timeline (mirrors the web playground).
@@ -68,6 +118,24 @@ class _ChatScreenState extends State<ChatScreen> {
 
   MlKem _kem = mlKem768;
   String _kemName = 'ML-KEM-768';
+
+  /// Signature schemes offered in the app bar. Every SLH-DSA f-variant signs
+  /// in well under 1.5 s in Dart, so all six are playable; the s-variants
+  /// take minutes and are intentionally omitted. Static so that [_signer]
+  /// can share the exact instance the dropdown items are built from
+  /// (DropdownButton matches its value by identity).
+  static final List<Signer> _schemes = [
+    MlDsaSigner(mlDsa44, 'ML-DSA-44'),
+    MlDsaSigner(mlDsa65, 'ML-DSA-65'),
+    MlDsaSigner(mlDsa87, 'ML-DSA-87'),
+    SlhDsaSigner(slhDsaSha2_128f, 'SLH-DSA-SHA2-128f'),
+    SlhDsaSigner(slhDsaSha2_192f, 'SLH-DSA-SHA2-192f'),
+    SlhDsaSigner(slhDsaSha2_256f, 'SLH-DSA-SHA2-256f'),
+    SlhDsaSigner(slhDsaShake_128f, 'SLH-DSA-SHAKE-128f'),
+    SlhDsaSigner(slhDsaShake_192f, 'SLH-DSA-SHAKE-192f'),
+    SlhDsaSigner(slhDsaShake_256f, 'SLH-DSA-SHAKE-256f'),
+  ];
+  Signer _signer = _schemes[1]; // ML-DSA-65
 
   KemKeyPair? _aliceKp;
   KemKeyPair? _bobKp;
@@ -147,13 +215,13 @@ class _ChatScreenState extends State<ChatScreen> {
       }
     });
 
-    // Signing keys for the chat phase.
+    // Signing keys for the chat phase, using the selected scheme.
     await _delayed(() {
-      _aliceSigning = mlDsa44.keygen();
-      _bobSigning = mlDsa44.keygen();
+      _aliceSigning = _signer.keygen();
+      _bobSigning = _signer.keygen();
       _log(ExchangeStep(
-        'ML-DSA-44 signing keys generated',
-        'signature length ${mlDsa44.signatureLength} B',
+        '${_signer.label} signing keys generated',
+        'signature length ${_signer.signatureLength} B',
       ));
     });
   }
@@ -174,17 +242,18 @@ class _ChatScreenState extends State<ChatScreen> {
     final msgBytes = utf8.encode(text);
 
     final sw = Stopwatch()..start();
-    final sig = mlDsa44.sign(msgBytes, signingKey.secretKey);
+    final sig = _signer.sign(msgBytes, signingKey.secretKey);
     sw.stop();
 
     // The receiver verifies with the SENDER's public key.
     final receiverKey = sender == 'Alice' ? _aliceSigning! : _bobSigning!;
-    final ok = mlDsa44.verify(sig, msgBytes, receiverKey.publicKey);
+    final ok = _signer.verify(sig, msgBytes, receiverKey.publicKey);
 
     setState(() {
       _messages.add(ChatMessage(
         sender: sender,
         text: text,
+        scheme: _signer.label,
         verified: ok,
         sigBytes: sig.length,
       ));
@@ -220,6 +289,23 @@ class _ChatScreenState extends State<ChatScreen> {
       appBar: AppBar(
         title: const Text('Post-Quantum Chat'),
         actions: [
+          Padding(
+            padding: const EdgeInsets.only(right: 12),
+            child: Center(
+              child: DropdownButton<Signer>(
+                value: _signer,
+                underline: const SizedBox.shrink(),
+                dropdownColor: scheme.surface,
+                items: [
+                  for (final s in _schemes)
+                    DropdownMenuItem(value: s, child: Text(s.label)),
+                ],
+                onChanged: _channelReady
+                    ? null
+                    : (s) => setState(() => _signer = s!),
+              ),
+            ),
+          ),
           Padding(
             padding: const EdgeInsets.only(right: 12),
             child: Center(
@@ -299,7 +385,7 @@ class _ChatScreenState extends State<ChatScreen> {
                       enabled: _channelReady,
                       decoration: InputDecoration(
                         hintText: _channelReady
-                            ? 'Message as $_sender (ML-DSA-signed)'
+                            ? 'Message as $_sender (${_signer.label}-signed)'
                             : 'Establish the channel first',
                         border: const OutlineInputBorder(),
                         isDense: true,
@@ -418,11 +504,14 @@ class _Bubble extends StatelessWidget {
                       : Colors.redAccent,
                 ),
                 const SizedBox(width: 3),
-                Text(
-                  'ML-DSA ${message.verified ? '✓' : '✗'} · ${message.sigBytes} B',
-                  style: TextStyle(
-                    fontSize: 11,
-                    color: scheme.onPrimaryContainer.withValues(alpha: 0.8),
+                Flexible(
+                  child: Text(
+                    '${message.scheme} ${message.verified ? '✓' : '✗'} · ${message.sigBytes} B',
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 11,
+                      color: scheme.onPrimaryContainer.withValues(alpha: 0.8),
+                    ),
                   ),
                 ),
               ],

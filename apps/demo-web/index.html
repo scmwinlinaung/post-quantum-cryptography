@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta
       name="description"
-      content="Interactive playground for post-quantum cryptography: ML-KEM, ML-DSA, X-Wing, SHA-3 — running entirely in your browser."
+      content="Interactive playground for post-quantum cryptography: ML-KEM, ML-DSA, SLH-DSA, X-Wing, SHA-3 — running entirely in your browser."
     />
     <title>Post-Quantum Playground — @winlinaung/post-quantum</title>
     <link rel="stylesheet" href="/src/style.css" />
@@ -15,7 +15,8 @@
       <h1>Post-Quantum Playground</h1>
       <p class="tagline">
         Interactive demo for <code>@winlinaung/post-quantum</code> — ML-KEM
-        (FIPS 203), ML-DSA (FIPS 204), X-Wing hybrid and SHA-3/SHAKE (FIPS 202).
+        (FIPS 203), ML-DSA (FIPS 204), SLH-DSA (FIPS 205), X-Wing hybrid and
+        SHA-3/SHAKE (FIPS 202).
       </p>
       <p class="privacy-note">
         🔒 Everything runs locally in your browser. Keys and messages never
@@ -51,10 +52,12 @@
       </section>
 
       <section id="sign" class="panel">
-        <h2>Signatures <span class="spec">FIPS 204</span></h2>
+        <h2>Signatures <span class="spec">FIPS 204 · FIPS 205</span></h2>
         <p class="hint">
           ML-DSA signs hedged by default (fresh randomness each call);
           deterministic mode reproduces the exact same signature bytes.
+          SLH-DSA (stateless hash-based) f-variants are playable too — the
+          s-variants sign in minutes in pure JS and are omitted here.
           Tampering flips one bit — verification must fail.
         </p>
         <div class="controls">
@@ -63,12 +66,20 @@
               <option value="ml-dsa44">ML-DSA-44</option>
               <option value="ml-dsa65" selected>ML-DSA-65</option>
               <option value="ml-dsa87">ML-DSA-87</option>
+              <optgroup label="SLH-DSA (FIPS 205, hash-based)">
+                <option value="slh-dsa-sha2-128f">SLH-DSA-SHA2-128f (fast)</option>
+                <option value="slh-dsa-sha2-192f">SLH-DSA-SHA2-192f (fast)</option>
+                <option value="slh-dsa-sha2-256f">SLH-DSA-SHA2-256f (fast)</option>
+                <option value="slh-dsa-shake-128f">SLH-DSA-SHAKE-128f (slow, ~5 s)</option>
+                <option value="slh-dsa-shake-192f">SLH-DSA-SHAKE-192f (slow, ~8 s)</option>
+                <option value="slh-dsa-shake-256f">SLH-DSA-SHAKE-256f (slowest, ~16 s)</option>
+              </optgroup>
             </select>
           </label>
           <label>Signing mode
             <select id="dsa-mode">
               <option value="hedged" selected>Hedged (default, fresh randomness)</option>
-              <option value="deterministic">Deterministic (FIPS 204 Appendix A)</option>
+              <option value="deterministic">Deterministic (FIPS 204 App. A · FIPS 205)</option>
             </select>
           </label>
           <label class="grow">Message

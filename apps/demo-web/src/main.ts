@@ -17,12 +17,19 @@ import {
   sha3_512,
   shake128,
   shake256,
+  slh_dsa_sha2_128f,
+  slh_dsa_sha2_192f,
+  slh_dsa_sha2_256f,
+  slh_dsa_shake_128f,
+  slh_dsa_shake_192f,
+  slh_dsa_shake_256f,
   x25519,
 } from '@winlinaung/post-quantum';
 import './style.css';
 
 // Minimal structural types: ML-KEM and X-Wing expose the same KEM shape and
-// the three ML-DSA sets the same signer shape; the demo only needs those.
+// the ML-DSA sets and SLH-DSA f-variants the same signer shape; the demo only
+// needs those.
 interface KemApi {
   keygen(seed?: Uint8Array): { publicKey: Uint8Array; secretKey: Uint8Array };
   encapsulate(
@@ -52,6 +59,15 @@ const DSAS: Record<string, DsaApi> = {
   'ml-dsa44': ml_dsa44,
   'ml-dsa65': ml_dsa65,
   'ml-dsa87': ml_dsa87,
+  // SLH-DSA f-variants only — the s-variants take minutes per sign in pure
+  // JS and would freeze the tab, so they are documented in the picker hint
+  // but not wired to buttons.
+  'slh-dsa-sha2-128f': slh_dsa_sha2_128f,
+  'slh-dsa-sha2-192f': slh_dsa_sha2_192f,
+  'slh-dsa-sha2-256f': slh_dsa_sha2_256f,
+  'slh-dsa-shake-128f': slh_dsa_shake_128f,
+  'slh-dsa-shake-192f': slh_dsa_shake_192f,
+  'slh-dsa-shake-256f': slh_dsa_shake_256f,
 };
 const HASHES: Record<string, (msg: Uint8Array, opts?: { dkLen: number }) => Uint8Array> = {
   'sha3-256': (m) => sha3_256(m),

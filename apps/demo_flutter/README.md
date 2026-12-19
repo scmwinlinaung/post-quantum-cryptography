@@ -2,8 +2,10 @@
 
 Demo Flutter app for the [`post_quantum_cryptography`](../../packages/post_quantum_cryptography) Dart
 package: two simulated parties (Alice and Bob) establish an ML-KEM shared
-secret with a visible step-by-step timeline, then exchange ML-DSA-signed
-messages with per-message verification badges.
+secret with a visible step-by-step timeline, then exchange ML-DSA- or
+SLH-DSA-signed messages (scheme picked in the app bar; the SLH-DSA f-variants
+all sign in well under 1.5 s — the minutes-slow s-variants are omitted) with
+per-message verification badges.
 
 ## Run
 
