@@ -12,6 +12,7 @@ on:
       - 'packages/post_quantum_cryptography/tool/cross_check.dart'
       - 'vectors/**'
       - 'scripts/**'
+      - 'package-lock.json'
       - '.github/workflows/publish-post-quantum.yml'
   workflow_dispatch:
 

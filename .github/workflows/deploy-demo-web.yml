@@ -9,6 +9,7 @@ on:
     paths:
       - 'apps/demo-web/**'
       - 'packages/post-quantum/**'
+      - 'package-lock.json'
       - '.github/workflows/deploy-demo-web.yml'
   workflow_dispatch:
 
