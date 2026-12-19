@@ -33,6 +33,10 @@ jobs:
           cache: npm
       - name: npm ci
         run: npm ci
+      # npm ci only links workspaces — build the package first so demo-web's
+      # tsc can resolve its dist .d.ts and vite can bundle from dist.
+      - name: build @winlinaung/post-quantum
+        run: npm run build -w @winlinaung/post-quantum
       - name: build demo-web
         working-directory: apps/demo-web
         run: npm run build
