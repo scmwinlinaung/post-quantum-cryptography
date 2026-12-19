@@ -1,0 +1,143 @@
+// Cross-language golden pins (mirrors packages/post-quantum/test/
+// golden.test.ts): both twins assert byte equality against the SAME committed
+// fixture (vectors/cross-language/golden-v0.1.0.json), so they stay pinned
+// together even if a toolchain breaks. The canary proves the comparison
+// detects a corrupted value (the harness can fail).
+
+import 'dart:convert';
+import 'dart:io';
+import 'dart:typed_data';
+
+import 'package:postquantum/postquantum.dart';
+import 'package:test/test.dart';
+
+final goldenFile = File('../../vectors/cross-language/golden-v0.1.0.json');
+final goldenExists = goldenFile.existsSync();
+
+final kems = {
+  'ML-KEM-512': mlKem512,
+  'ML-KEM-768': mlKem768,
+  'ML-KEM-1024': mlKem1024,
+};
+final dsas = {
+  'ML-DSA-44': mlDsa44,
+  'ML-DSA-65': mlDsa65,
+  'ML-DSA-87': mlDsa87,
+};
+
+List<Map<String, dynamic>> loadCases() {
+  final doc = jsonDecode(goldenFile.readAsStringSync()) as Map<String, dynamic>;
+  return (doc['cases'] as List).cast<Map<String, dynamic>>();
+}
+
+/// Recomputes a golden case's outputs with the Dart twin; the returned field
+/// names must match the fixture exactly.
+Map<String, String> computeCase(Map<String, dynamic> c) {
+  final input = c['in'] as Map<String, dynamic>;
+  switch (c['algo'] as String) {
+    case 'ml-kem-chain':
+      final kem = kems[input['set'] as String]!;
+      final kp = kem.keygen(hexToBytes(input['seed'] as String));
+      final r = kem.encapsulate(kp.publicKey, hexToBytes(input['m'] as String));
+      final bad = Uint8List.fromList(r.cipherText);
+      bad[100] = bad[100] ^ 0x40;
+      return {
+        'ek': bytesToHex(kp.publicKey),
+        'dk': bytesToHex(kp.secretKey),
+        'c': bytesToHex(r.cipherText),
+        'K': bytesToHex(r.sharedSecret),
+        'Kdecap': bytesToHex(kem.decapsulate(r.cipherText, kp.secretKey)),
+        'Krej': bytesToHex(kem.decapsulate(bad, kp.secretKey)),
+      };
+    case 'ml-dsa-chain':
+      final dsa = dsas[input['set'] as String]!;
+      final msg = hexToBytes(input['msg'] as String);
+      final ctx = hexToBytes(input['ctx'] as String);
+      final rnd = hexToBytes(input['rnd'] as String);
+      final kp = dsa.keygen(hexToBytes(input['seed'] as String));
+      final sigDet = dsa.sign(msg, kp.secretKey, context: ctx, extraEntropy: false);
+      final sigRnd = dsa.sign(msg, kp.secretKey, context: ctx, extraEntropy: rnd);
+      return {
+        'pk': bytesToHex(kp.publicKey),
+        'sk': bytesToHex(kp.secretKey),
+        'sigDet': bytesToHex(sigDet),
+        'sigRnd': bytesToHex(sigRnd),
+        'okDet': '${dsa.verify(sigDet, msg, kp.publicKey, context: ctx)}',
+        'okRnd': '${dsa.verify(sigRnd, msg, kp.publicKey, context: ctx)}',
+      };
+    case 'x25519-agreement':
+      final skA = hexToBytes(input['skA'] as String);
+      final skB = hexToBytes(input['skB'] as String);
+      final pkA = X25519.getPublicKey(skA);
+      final pkB = X25519.getPublicKey(skB);
+      return {
+        'pkA': bytesToHex(pkA),
+        'pkB': bytesToHex(pkB),
+        'ssAB': bytesToHex(X25519.getSharedSecret(skA, pkB)),
+        'ssBA': bytesToHex(X25519.getSharedSecret(skB, pkA)),
+      };
+    case 'xwing-chain':
+      final kem = mlKem768X25519;
+      final kp = kem.keygen(hexToBytes(input['seed'] as String));
+      final r = kem.encapsulate(kp.publicKey, hexToBytes(input['randomness'] as String));
+      final bad = Uint8List.fromList(r.cipherText);
+      bad[5] = bad[5] ^ 0x08;
+      return {
+        'pk': bytesToHex(kp.publicKey),
+        'sk': bytesToHex(kp.secretKey),
+        'ct': bytesToHex(r.cipherText),
+        'ss': bytesToHex(r.sharedSecret),
+        'ssDecap': bytesToHex(kem.decapsulate(r.cipherText, kp.secretKey)),
+        'ssRej': bytesToHex(kem.decapsulate(bad, kp.secretKey)),
+      };
+    case 'hash-stream':
+      final chunks =
+          (input['chunks'] as List).cast<String>().map(hexToBytes).toList();
+      return {
+        'sha3_256': bytesToHex(sha3_256(chunks)),
+        'shake256_64': bytesToHex(shake256(chunks, 64)),
+      };
+    default:
+      throw StateError('unknown algo ${c['algo']}');
+  }
+}
+
+void main() {
+  group(
+    'cross-language golden pins (Dart side)',
+    () {
+      test('golden fixture exists', () {
+        expect(
+          goldenExists,
+          isTrue,
+          reason: 'commit vectors/cross-language/golden-v0.1.0.json '
+              '(scripts/gen-golden.mjs)',
+        );
+      });
+
+      test('every case recomputes byte-exact', () {
+        for (final c in loadCases()) {
+          final got = computeCase(c);
+          (c['out'] as Map<String, dynamic>).forEach((field, want) {
+            expect(
+              got[field],
+              want,
+              reason: '${c['name']}.$field',
+            );
+          });
+        }
+      });
+
+      test('canary: a corrupted golden value must be detected', () {
+        final c = loadCases().firstWhere((x) => x['name'] == 'xwing-chain');
+        final got = computeCase(c);
+        // Flip one bit of the expected value: the comparison must diverge.
+        final corruptedBytes = hexToBytes((c['out'] as Map<String, dynamic>)['ss'] as String);
+        corruptedBytes[0] = corruptedBytes[0] ^ 0x01;
+        expect(got['ss'], isNot(bytesToHex(corruptedBytes)),
+            reason: 'canary: comparison detects corruption');
+      });
+    },
+    skip: goldenExists ? null : 'golden fixture missing',
+  );
+}

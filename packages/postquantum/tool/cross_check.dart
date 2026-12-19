@@ -1,0 +1,213 @@
+// Cross-language check: Dart side of scripts/cross-check.mjs.
+//
+//   dart run tool/cross_check.dart compute <input.json> <output.json>
+//     Reads cases and writes the Dart results as JSON.
+//
+//   dart run tool/cross_check.dart verify <input.json> <js_results.json>
+//     Recomputes independently and asserts the JS results match, exiting
+//     non-zero on any mismatch — the inverse direction of the check.
+//
+// Case shape: { name, algo, ...inputs } where every input is a hex string.
+// Results: { name, out: { field: hex-or-'true'/'false' } }.
+//
+// Algos:
+//   sha3-256 | sha3-384 | sha3-512 | shake128 | shake256   (+ chunks, outLen)
+//   ml-kem{512,768,1024}-keygen  (+ seed 64B)          -> ek, dk
+//   ml-kem{...}-encap            (+ ek, m)             -> c, K
+//   ml-kem{...}-decap            (+ dk, c)             -> K
+//   ml-kem{...}-reject           (+ seed 64B, ct)      -> Krej (fuzz oracle:
+//      garbage ciphertext of the correct length decapsulates without throwing
+//      and must implicitly-reject identically on both platforms)
+//   x25519-pk                    (+ sk)                -> pk
+//   x25519-dh                    (+ sk, pk)            -> ss
+//   ml-dsa{44,65,87}-keygen      (+ seed 32B)          -> pk, sk
+//   ml-dsa{...}-sign             (+ sk, msg, ctx?, rnd?) -> sig
+//   ml-dsa{...}-verify           (+ sig, msg, pk, ctx?) -> ok
+//   xwing-keygen                 (+ seed 32B)          -> pk, sk
+//   xwing-encap                  (+ pk, randomness)    -> ct, ss
+//   xwing-decap                  (+ ct, sk)            -> ss
+//
+// Hash chunks are absorbed one by one to exercise streaming.
+import 'dart:convert';
+import 'dart:io';
+import 'dart:typed_data';
+
+import 'package:postquantum/postquantum.dart';
+
+void main(List<String> args) {
+  if (args.length != 3 || !['compute', 'verify'].contains(args[0])) {
+    stderr.writeln(
+        'usage: dart run tool/cross_check.dart <compute|verify> <input.json> <out.json>');
+    exitCode = 2;
+    return;
+  }
+  final mode = args[0];
+  final input = jsonDecode(File(args[1]).readAsStringSync()) as Map<String, dynamic>;
+  final cases = (input['cases'] as List).cast<Map<String, dynamic>>();
+
+  final results = <Map<String, dynamic>>[];
+  for (final case_ in cases) {
+    results.add({'name': case_['name'] as String, 'out': _compute(case_)});
+  }
+
+  if (mode == 'compute') {
+    File(args[2])
+        .writeAsStringSync(const JsonEncoder.withIndent('  ').convert({'results': results}));
+    stdout.writeln('dart: computed ${results.length} cases');
+    return;
+  }
+  // verify
+  final jsResults = jsonDecode(File(args[2]).readAsStringSync()) as Map<String, dynamic>;
+  final jsByName = {
+    for (final r in (jsResults['results'] as List).cast<Map<String, dynamic>>())
+      r['name'] as String: r['out'] as Map<String, dynamic>,
+  };
+  var mismatches = 0;
+  for (final r in results) {
+    final js = jsByName[r['name']];
+    if (js == null) {
+      stderr.writeln('MISSING ${r['name']} in JS results');
+      mismatches++;
+      continue;
+    }
+    final out = r['out'] as Map<String, dynamic>;
+    for (final field in out.keys) {
+      if (js[field] != out[field]) {
+        stderr.writeln('MISMATCH ${r['name']}.$field:\n  dart: ${out[field]}\n  js:   ${js[field]}');
+        mismatches++;
+      }
+    }
+  }
+  if (mismatches > 0) {
+    stderr.writeln('cross-check FAILED: $mismatches mismatch(es)');
+    exitCode = 1;
+  } else {
+    stdout.writeln('cross-check: all ${results.length} cases agree (dart==js)');
+  }
+}
+
+Uint8List _hex(Map<String, dynamic> c, String field) => hexToBytes(c[field] as String);
+
+Map<String, String> _compute(Map<String, dynamic> c) {
+  final algo = c['algo'] as String;
+  switch (algo) {
+    case 'sha3-256':
+      return {'digest': bytesToHex(sha3_256(_chunks(c)))};
+    case 'sha3-384':
+      return {'digest': bytesToHex(sha3_384(_chunks(c)))};
+    case 'sha3-512':
+      return {'digest': bytesToHex(sha3_512(_chunks(c)))};
+    case 'shake128':
+      return {'digest': bytesToHex(shake128(_chunks(c), c['outLen'] as int))};
+    case 'shake256':
+      return {'digest': bytesToHex(shake256(_chunks(c), c['outLen'] as int))};
+    case 'ml-kem512-keygen':
+      return _kemOp(mlKem512, c);
+    case 'ml-kem768-keygen':
+      return _kemOp(mlKem768, c);
+    case 'ml-kem1024-keygen':
+      return _kemOp(mlKem1024, c);
+    case 'ml-kem512-reject':
+      return _kemRejectOp(mlKem512, c);
+    case 'ml-kem768-reject':
+      return _kemRejectOp(mlKem768, c);
+    case 'ml-kem1024-reject':
+      return _kemRejectOp(mlKem1024, c);
+    case 'x25519-pk':
+      return {'pk': bytesToHex(X25519.getPublicKey(_hex(c, 'sk')))};
+    case 'x25519-dh':
+      return {
+        'ss': bytesToHex(
+            X25519.getSharedSecret(_hex(c, 'sk'), _hex(c, 'pk'))),
+      };
+    case 'ml-dsa44-keygen':
+      return _dsaOp(mlDsa44, c);
+    case 'ml-dsa65-keygen':
+      return _dsaOp(mlDsa65, c);
+    case 'ml-dsa87-keygen':
+      return _dsaOp(mlDsa87, c);
+    case 'xwing-keygen':
+      return _xwingOp(c);
+    default:
+      throw ArgumentError('unknown algo $algo');
+  }
+}
+
+List<Uint8List> _chunks(Map<String, dynamic> c) =>
+    (c['chunks'] as List).cast<String>().map(hexToBytes).toList();
+
+Map<String, String> _kemOp(MlKem kem, Map<String, dynamic> c) {
+  final kp = kem.keygen(_hex(c, 'seed'));
+  final r = kem.encapsulate(kp.publicKey, _hex(c, 'm'));
+  final decap = kem.decapsulate(r.cipherText, kp.secretKey);
+  // Modified-ciphertext case: implicit rejection must agree cross-language.
+  String krej = '';
+  if (c['flip'] != null) {
+    final bad = Uint8List.fromList(r.cipherText);
+    final pos = c['flip'] as int;
+    bad[pos] = bad[pos] ^ 0x01;
+    krej = bytesToHex(kem.decapsulate(bad, kp.secretKey));
+  }
+  final out = {
+    'ek': bytesToHex(kp.publicKey),
+    'dk': bytesToHex(kp.secretKey),
+    'c': bytesToHex(r.cipherText),
+    'K': bytesToHex(r.sharedSecret),
+    if (krej.isEmpty) 'Kdecap': bytesToHex(decap) else 'Krej': krej,
+  };
+  wipe(kp.publicKey);
+  wipe(kp.secretKey);
+  return out;
+}
+
+Map<String, String> _kemRejectOp(MlKem kem, Map<String, dynamic> c) {
+  final kp = kem.keygen(_hex(c, 'seed'));
+  final krej = bytesToHex(kem.decapsulate(_hex(c, 'ct'), kp.secretKey));
+  wipe(kp.secretKey);
+  return {'Krej': krej};
+}
+
+Map<String, String> _dsaOp(MlDsa dsa, Map<String, dynamic> c) {
+  final kp = dsa.keygen(_hex(c, 'seed'));
+  final ctx = c['ctx'] == null ? null : _hex(c, 'ctx');
+  final rnd = c['rnd'] == null ? false : _hex(c, 'rnd');
+  final msg = _hex(c, 'msg');
+  final sig = dsa.sign(msg, kp.secretKey, context: ctx, extraEntropy: rnd);
+  final ok = dsa.verify(sig, msg, kp.publicKey, context: ctx);
+  // A flipped signature bit must verify false on both platforms.
+  final badSig = Uint8List.fromList(sig);
+  badSig[badSig.length ~/ 2] = badSig[badSig.length ~/ 2] ^ 0x01;
+  final badOk = dsa.verify(badSig, msg, kp.publicKey, context: ctx);
+  final out = {
+    'pk': bytesToHex(kp.publicKey),
+    'sk': bytesToHex(kp.secretKey),
+    'sig': bytesToHex(sig),
+    'ok': '$ok',
+    'okBad': '$badOk',
+  };
+  wipe(kp.publicKey);
+  wipe(kp.secretKey);
+  return out;
+}
+
+Map<String, String> _xwingOp(Map<String, dynamic> c) {
+  final kp = mlKem768X25519.keygen(_hex(c, 'seed'));
+  final xw = mlKem768X25519;
+  final r = xw.encapsulate(kp.publicKey, _hex(c, 'randomness'));
+  final decap = xw.decapsulate(r.cipherText, kp.secretKey);
+  // Tampered ML-KEM half: deterministic implicit rejection, cross-language.
+  final bad = Uint8List.fromList(r.cipherText);
+  bad[5] = bad[5] ^ 0x08;
+  final rej = xw.decapsulate(bad, kp.secretKey);
+  final out = {
+    'pk': bytesToHex(kp.publicKey),
+    'sk': bytesToHex(kp.secretKey),
+    'ct': bytesToHex(r.cipherText),
+    'ss': bytesToHex(r.sharedSecret),
+    'ssDecap': bytesToHex(decap),
+    'ssRej': bytesToHex(rej),
+  };
+  wipe(kp.publicKey);
+  wipe(kp.secretKey);
+  return out;
+}

@@ -1,0 +1,42 @@
+name: Fuzz
+
+# Bounded differential fuzz (layer 7): random garbage into every public
+# entrypoint must either succeed with the documented length or throw a typed
+# error — never crash — and ML-KEM implicit rejection must agree byte-for-byte
+# across both twins. Scheduled so slow-to-manifest edge cases surface without
+# anyone remembering to run it.
+
+on:
+  schedule:
+    # Weekly, Saturday 03:07 UTC (off the :00 mark).
+    - cron: '7 3 * * 6'
+  workflow_dispatch:
+    inputs:
+      seed:
+        description: 'PRNG seed (omit for the default seeded run)'
+        required: false
+
+jobs:
+  fuzz:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: dart-lang/setup-dart@v1
+        with:
+          sdk: stable
+      - name: npm ci
+        run: npm ci
+      - name: dart pub get
+        working-directory: packages/postquantum
+        run: dart pub get
+      - name: fuzz (seeded, reproducible)
+        run: node scripts/fuzz.mjs ${{ github.event.inputs.seed && format('--seed {0}', github.event.inputs.seed) || '' }}
+      # A second run with a different fixed seed widens coverage per scheduled
+      # run while staying reproducible.
+      - name: fuzz (second seed)
+        if: github.event_name == 'schedule'
+        run: node scripts/fuzz.mjs --seed $(( $(date +%s) % 1000000 ))

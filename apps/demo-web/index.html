@@ -1,0 +1,148 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta
+      name="description"
+      content="Interactive playground for post-quantum cryptography: ML-KEM, ML-DSA, X-Wing, SHA-3 — running entirely in your browser."
+    />
+    <title>Post-Quantum Playground — @winlinaung/post-quantum</title>
+    <link rel="stylesheet" href="/src/style.css" />
+  </head>
+  <body>
+    <header>
+      <h1>Post-Quantum Playground</h1>
+      <p class="tagline">
+        Interactive demo for <code>@winlinaung/post-quantum</code> — ML-KEM
+        (FIPS 203), ML-DSA (FIPS 204), X-Wing hybrid and SHA-3/SHAKE (FIPS 202).
+      </p>
+      <p class="privacy-note">
+        🔒 Everything runs locally in your browser. Keys and messages never
+        leave this page — open DevTools, no network calls are made.
+      </p>
+    </header>
+
+    <main>
+      <section id="kem" class="panel">
+        <h2>Key encapsulation <span class="spec">FIPS 203 · X-Wing draft</span></h2>
+        <p class="hint">
+          A KEM lets one party encapsulate a shared secret under a public key.
+          Corrupted ciphertexts <em>never throw</em> — decapsulation returns an
+          implicit-rejection secret (try the tamper button).
+        </p>
+        <div class="controls">
+          <label>Algorithm
+            <select id="kem-select">
+              <option value="ml-kem512">ML-KEM-512</option>
+              <option value="ml-kem768" selected>ML-KEM-768 (TLS hybrid default)</option>
+              <option value="ml-kem1024">ML-KEM-1024</option>
+              <option value="ml-kem768-x25519">X-Wing (ML-KEM-768 + X25519)</option>
+            </select>
+          </label>
+          <div class="buttons">
+            <button id="kem-keygen" class="primary">1 · Keygen</button>
+            <button id="kem-encap" disabled>2 · Encapsulate</button>
+            <button id="kem-decap" disabled>3 · Decapsulate</button>
+            <button id="kem-tamper" disabled class="danger">4 · Tamper ciphertext, decapsulate</button>
+          </div>
+        </div>
+        <div id="kem-out" class="out"></div>
+      </section>
+
+      <section id="sign" class="panel">
+        <h2>Signatures <span class="spec">FIPS 204</span></h2>
+        <p class="hint">
+          ML-DSA signs hedged by default (fresh randomness each call);
+          deterministic mode reproduces the exact same signature bytes.
+          Tampering flips one bit — verification must fail.
+        </p>
+        <div class="controls">
+          <label>Algorithm
+            <select id="dsa-select">
+              <option value="ml-dsa44">ML-DSA-44</option>
+              <option value="ml-dsa65" selected>ML-DSA-65</option>
+              <option value="ml-dsa87">ML-DSA-87</option>
+            </select>
+          </label>
+          <label>Signing mode
+            <select id="dsa-mode">
+              <option value="hedged" selected>Hedged (default, fresh randomness)</option>
+              <option value="deterministic">Deterministic (FIPS 204 Appendix A)</option>
+            </select>
+          </label>
+          <label class="grow">Message
+            <textarea id="dsa-msg" rows="3">Post-quantum signatures will protect tomorrow's software updates.</textarea>
+          </label>
+          <div class="buttons">
+            <button id="dsa-keygen" class="primary">1 · Keygen</button>
+            <button id="dsa-sign" disabled>2 · Sign</button>
+            <button id="dsa-verify" disabled>3 · Verify ✓</button>
+            <button id="dsa-tamper" disabled class="danger">4 · Tamper signature, verify</button>
+          </div>
+        </div>
+        <div id="dsa-out" class="out"></div>
+      </section>
+
+      <section id="hash" class="panel">
+        <h2>SHA-3 / SHAKE <span class="spec">FIPS 202</span></h2>
+        <p class="hint">
+          The hashes this whole library is built on. SHA-3 digests are
+          fixed-width; SHAKE XOFs squeeze any requested length.
+        </p>
+        <div class="controls">
+          <label>Algorithm
+            <select id="hash-select">
+              <option value="sha3-256">SHA3-256 (32 bytes)</option>
+              <option value="sha3-384">SHA3-384 (48 bytes)</option>
+              <option value="sha3-512">SHA3-512 (64 bytes)</option>
+              <option value="shake128">SHAKE128 (extendable)</option>
+              <option value="shake256" selected>SHAKE256 (extendable)</option>
+            </select>
+          </label>
+          <label id="hash-dklen-label" class="num">Output bytes
+            <input id="hash-dklen" type="number" min="1" max="4096" value="64" />
+          </label>
+          <label class="grow">Input
+            <textarea id="hash-msg" rows="3">abc</textarea>
+          </label>
+          <div class="buttons">
+            <button id="hash-run" class="primary">Hash</button>
+          </div>
+        </div>
+        <div id="hash-out" class="out"></div>
+      </section>
+
+      <section id="sizes" class="panel">
+        <h2>Key &amp; artifact sizes</h2>
+        <p class="hint">
+          Post-quantum keys and signatures are much larger than their
+          classical counterparts — that is the real engineering cost of the
+          migration. Sizes are from the library's own registry, identical in
+          the npm and Dart packages.
+        </p>
+        <div class="table-wrap">
+          <table id="size-table">
+            <thead>
+              <tr>
+                <th>Algorithm</th><th>Spec</th><th>Public key</th><th>Secret key</th><th>Ciphertext</th><th>Signature</th><th>Shared secret</th>
+              </tr>
+            </thead>
+            <tbody id="size-body"></tbody>
+          </table>
+        </div>
+      </section>
+    </main>
+
+    <footer>
+      <p>
+        Same algorithms, byte-identical outputs, in TypeScript
+        (<code>@winlinaung/post-quantum</code>) and Dart/Flutter
+        (<code>postquantum</code>). Not constant-time, not audited — see the
+        repository SECURITY.md before production use.
+      </p>
+    </footer>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

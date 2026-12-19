@@ -1,0 +1,50 @@
+name: Deploy demo-web
+
+# Deploys the browser playground to GitHub Pages on every push to main that
+# touches it. The build runs typecheck + vite build — same as CI.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'apps/demo-web/**'
+      - 'packages/post-quantum/**'
+      - '.github/workflows/deploy-demo-web.yml'
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-demo-web-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: npm ci
+        run: npm ci
+      - name: build demo-web
+        working-directory: apps/demo-web
+        run: npm run build
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: apps/demo-web/dist
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

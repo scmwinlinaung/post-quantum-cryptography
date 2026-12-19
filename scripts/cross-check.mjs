@@ -1,0 +1,285 @@
+// Cross-language differential check: proves the Dart and TypeScript packages
+// produce byte-identical results on identical inputs.
+//
+//   node scripts/cross-check.mjs
+//
+// Direction 1: JS generates deterministic cases (seeded PRNG), Dart computes,
+//              JS verifies Dart's answers against the TS twin.
+// Direction 2: JS computes with the TS twin, Dart verifies via
+//              tool/cross_check.dart verify (independent recompute + assert).
+//
+// Coverage: SHA-3/SHAKE hash streams, plus ML-KEM, X25519, X-Wing and ML-DSA
+// keygen/encapsulate/decapsulate/sign/verify ops (vs the TS twin's built
+// dist). Every hash/XOF here is the twin's OWNED implementation (src/hash.ts);
+// its independent pinning against @noble/hashes lives in hashes.test.ts.
+// Deterministic seeds only — failures are reproducible byte-for-byte.
+
+import { execSync, spawnSync } from 'node:child_process';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+
+const ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
+const DART_PKG = join(ROOT, 'packages', 'postquantum');
+const TS_DIST = join(ROOT, 'packages', 'post-quantum', 'dist', 'index.js');
+
+// The TS twin is imported from its built dist; rebuild it so the check can
+// never validate stale code.
+execSync('npm run build', { cwd: join(ROOT, 'packages', 'post-quantum'), stdio: 'inherit' });
+const ts = await import(pathToFileURL(TS_DIST).href);
+
+// Deterministic PRNG so failures are reproducible byte-for-byte.
+function mulberry32(seed) {
+  let a = seed | 0;
+  return () => {
+    a = (a + 0x6d2b79f5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+const SEED = 0x5051; // fixed, printed on failure
+const rand = mulberry32(SEED);
+const randomBytes = (n) => {
+  const out = new Uint8Array(n);
+  for (let i = 0; i < n; i++) out[i] = Math.floor(rand() * 256);
+  return out;
+};
+
+const hex = (u8) => Buffer.from(u8).toString('hex');
+
+// --- Case set ----------------------------------------------------------------
+const CASES = [];
+let n = 0;
+
+// Hash streams with varied chunk splits that straddle the 136/168-byte
+// Keccak rate boundaries (Dart impl vs @noble/hashes).
+{
+  const addCase = (algo, totalLen, outLen, splits) => {
+    const msg = randomBytes(totalLen);
+    const chunks = [];
+    let off = 0;
+    for (const size of splits) {
+      chunks.push(msg.subarray(off, Math.min(off + size, totalLen)));
+      off += size;
+    }
+    if (off < totalLen) chunks.push(msg.subarray(off));
+    CASES.push({
+      name: `case${n++}-${algo}-${totalLen}`,
+      algo,
+      outLen,
+      chunks: chunks.map(hex),
+    });
+  };
+  const straddle = (total) => [1, 167, 168, 169, 3, total - 508]; // sums to total
+  addCase('sha3-256', 700, undefined, straddle(700));
+  addCase('sha3-384', 700, undefined, straddle(700));
+  addCase('sha3-512', 700, undefined, straddle(700));
+  addCase('shake128', 700, 32, straddle(700));
+  addCase('shake256', 700, 64, straddle(700));
+  addCase('sha3-256', 136, undefined, [135, 1]);
+  addCase('sha3-256', 136, undefined, [1, 134, 1]);
+  addCase('sha3-512', 72, undefined, [71, 1]);
+  addCase('shake256', 600, 1000, [0, 136, 0, 168, 296]);
+  addCase('sha3-384', 1, undefined, [1]);
+  addCase('sha3-512', 0, undefined, [0]);
+}
+
+const KEMS = { 'ml-kem512': ts.ml_kem512, 'ml-kem768': ts.ml_kem768, 'ml-kem1024': ts.ml_kem1024 };
+const DSAS = { 'ml-dsa44': ts.ml_dsa44, 'ml-dsa65': ts.ml_dsa65, 'ml-dsa87': ts.ml_dsa87 };
+
+// ML-KEM: 2 seeds per set (clean + modified-ct rejection chain).
+for (const [algo, kem] of Object.entries(KEMS)) {
+  for (let i = 0; i < 2; i++) {
+    const seed = randomBytes(64);
+    const m = randomBytes(32);
+    CASES.push({
+      name: `case${n++}-${algo}-keygen`,
+      algo: `${algo}-keygen`,
+      seed: hex(seed),
+      m: hex(m),
+      ...(i === 1 ? { flip: 333 } : {}),
+    });
+  }
+}
+
+// X25519: pk derivation + two-party agreement in both directions.
+{
+  const a = randomBytes(32);
+  const b = randomBytes(32);
+  const pkA = ts.x25519.getPublicKey(a);
+  const pkB = ts.x25519.getPublicKey(b);
+  CASES.push({ name: `case${n++}-x25519-pk`, algo: 'x25519-pk', sk: hex(a) });
+  CASES.push({ name: `case${n++}-x25519-dh-ab`, algo: 'x25519-dh', sk: hex(a), pk: hex(pkB) });
+  CASES.push({ name: `case${n++}-x25519-dh-ba`, algo: 'x25519-dh', sk: hex(b), pk: hex(pkA) });
+}
+
+// ML-DSA: 2 seeds per set (deterministic + fixed-entropy signing), each with
+// valid and corrupted verification.
+for (const [algo, dsa] of Object.entries(DSAS)) {
+  for (let i = 0; i < 2; i++) {
+    const seed = randomBytes(32);
+    const msg = randomBytes(Math.floor(rand() * 100) + 1);
+    const ctx = i === 0 ? new Uint8Array(0) : randomBytes(Math.floor(rand() * 50) + 1);
+    const rnd = randomBytes(32);
+    CASES.push({
+      name: `case${n++}-${algo}-sign${i === 0 ? '-det' : '-rnd'}`,
+      algo: `${algo}-keygen`,
+      seed: hex(seed),
+      msg: hex(msg),
+      ctx: hex(ctx),
+      ...(i === 1 ? { rnd: hex(rnd) } : {}),
+    });
+  }
+}
+
+// X-Wing: 2 seeds (each checks decap and the tampered ML-KEM half rejection).
+for (let i = 0; i < 2; i++) {
+  CASES.push({
+    name: `case${n++}-xwing-keygen`,
+    algo: 'xwing-keygen',
+    seed: hex(randomBytes(32)),
+    randomness: hex(randomBytes(64)),
+  });
+}
+
+// --- Compute -----------------------------------------------------------------
+// The TS twin computes each case; inputs are shared verbatim with Dart.
+function tsCompute(c) {
+  switch (c.algo) {
+    case 'sha3-256':
+    case 'sha3-384':
+    case 'sha3-512':
+    case 'shake128':
+    case 'shake256':
+      return { digest: hex(HASHES[c.algo](c.chunks.map((h) => Uint8Array.from(Buffer.from(h, 'hex'))), c.outLen)) };
+    case 'ml-kem512-keygen':
+    case 'ml-kem768-keygen':
+    case 'ml-kem1024-keygen': {
+      const kem = KEMS[c.algo.replace('-keygen', '')];
+      const kp = kem.keygen(Buffer.from(c.seed, 'hex'));
+      const r = kem.encapsulate(kp.publicKey, Buffer.from(c.m, 'hex'));
+      const out = {
+        ek: hex(kp.publicKey),
+        dk: hex(kp.secretKey),
+        c: hex(r.cipherText),
+        K: hex(r.sharedSecret),
+      };
+      if (c.flip !== undefined) {
+        const bad = Uint8Array.from(r.cipherText);
+        bad[c.flip] = bad[c.flip] ^ 0x01;
+        out.Krej = hex(kem.decapsulate(bad, kp.secretKey));
+      } else {
+        out.Kdecap = hex(kem.decapsulate(r.cipherText, kp.secretKey));
+      }
+      return out;
+    }
+    case 'x25519-pk':
+      return { pk: hex(ts.x25519.getPublicKey(Buffer.from(c.sk, 'hex'))) };
+    case 'x25519-dh':
+      return {
+        ss: hex(ts.x25519.getSharedSecret(Buffer.from(c.sk, 'hex'), Buffer.from(c.pk, 'hex'))),
+      };
+    case 'ml-dsa44-keygen':
+    case 'ml-dsa65-keygen':
+    case 'ml-dsa87-keygen': {
+      const dsa = DSAS[c.algo.replace('-keygen', '')];
+      const ctx = Buffer.from(c.ctx, 'hex');
+      const rnd = c.rnd === undefined ? false : Buffer.from(c.rnd, 'hex');
+      const kp = dsa.keygen(Buffer.from(c.seed, 'hex'));
+      const msg = Buffer.from(c.msg, 'hex');
+      const sig = dsa.sign(msg, kp.secretKey, { context: ctx, extraEntropy: rnd });
+      const ok = dsa.verify(sig, msg, kp.publicKey, { context: ctx });
+      const badSig = Uint8Array.from(sig);
+      badSig[badSig.length >> 1] = badSig[badSig.length >> 1] ^ 0x01;
+      const okBad = dsa.verify(badSig, msg, kp.publicKey, { context: ctx });
+      return { pk: hex(kp.publicKey), sk: hex(kp.secretKey), sig: hex(sig), ok: `${ok}`, okBad: `${okBad}` };
+    }
+    case 'xwing-keygen': {
+      const kp = ts.ml_kem768_x25519.keygen(Buffer.from(c.seed, 'hex'));
+      const r = ts.ml_kem768_x25519.encapsulate(kp.publicKey, Buffer.from(c.randomness, 'hex'));
+      const bad = Uint8Array.from(r.cipherText);
+      bad[5] = bad[5] ^ 0x08;
+      return {
+        pk: hex(kp.publicKey),
+        sk: hex(kp.secretKey),
+        ct: hex(r.cipherText),
+        ss: hex(r.sharedSecret),
+        ssDecap: hex(ts.ml_kem768_x25519.decapsulate(r.cipherText, kp.secretKey)),
+        ssRej: hex(ts.ml_kem768_x25519.decapsulate(bad, kp.secretKey)),
+      };
+    }
+    default:
+      throw new Error(`unknown algo ${c.algo}`);
+  }
+}
+
+const HASHES = {
+  'sha3-256': (chunks) => hashStream(ts.sha3_256, chunks),
+  'sha3-384': (chunks) => hashStream(ts.sha3_384, chunks),
+  'sha3-512': (chunks) => hashStream(ts.sha3_512, chunks),
+  'shake128': (chunks, outLen) => xofStream(ts.shake128, chunks, outLen),
+  'shake256': (chunks, outLen) => xofStream(ts.shake256, chunks, outLen),
+};
+function hashStream(h, chunks) {
+  let acc = h.create();
+  for (const c of chunks) acc = acc.update(c);
+  return acc.digest();
+}
+function xofStream(h, chunks, outLen) {
+  let acc = h.create({ dkLen: outLen });
+  for (const c of chunks) acc = acc.update(c);
+  return acc.digest();
+}
+
+// --- Directions --------------------------------------------------------------
+const tmp = mkdtempSync(join(tmpdir(), 'pq-crosscheck-'));
+const inputPath = join(tmp, 'input.json');
+const dartOutPath = join(tmp, 'dart.json');
+const jsOutPath = join(tmp, 'js.json');
+writeFileSync(inputPath, JSON.stringify({ cases: CASES }));
+
+function runDart(mode, outPath) {
+  const res = spawnSync('dart', ['run', 'tool/cross_check.dart', mode, inputPath, outPath], {
+    cwd: DART_PKG,
+    encoding: 'utf8',
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  if (res.status !== 0) {
+    throw new Error(`dart ${mode} failed:\n${res.stdout}${res.stderr}`);
+  }
+  return res.stdout;
+}
+
+try {
+  // Direction 1: Dart computes, JS (TS twin) verifies.
+  runDart('compute', dartOutPath);
+  const dart = JSON.parse(readFileSync(dartOutPath, 'utf8')).results;
+
+  const jsResults = CASES.map((c) => ({ name: c.name, out: tsCompute(c) }));
+  let mismatches = 0;
+  for (let i = 0; i < CASES.length; i++) {
+    if (dart[i].name !== CASES[i].name) throw new Error('result order diverged');
+    for (const [field, value] of Object.entries(jsResults[i].out)) {
+      if (dart[i].out[field] !== value) {
+        console.error(`MISMATCH ${CASES[i].name}.${field}:\n  dart: ${dart[i].out[field]}\n  js:   ${value}`);
+        mismatches++;
+      }
+    }
+  }
+  writeFileSync(jsOutPath, JSON.stringify({ results: jsResults }));
+
+  // Direction 2: JS computes (already done), Dart verifies.
+  const out = runDart('verify', jsOutPath);
+  process.stdout.write(out);
+
+  if (mismatches > 0) {
+    console.error(`cross-check FAILED: ${mismatches} mismatch(es) — PRNG seed ${SEED}`);
+    process.exitCode = 1;
+  } else {
+    console.log(`cross-check: ${CASES.length} cases agree in both directions (hashes, ML-KEM, X25519, ML-DSA, X-Wing)`);
+  }
+} finally {
+  rmSync(tmp, { recursive: true, force: true });
+}

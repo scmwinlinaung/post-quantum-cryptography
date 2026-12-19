@@ -1,0 +1,43 @@
+{
+  "name": "@winlinaung/post-quantum",
+  "version": "0.1.0",
+  "description": "Post-quantum cryptography in pure TypeScript: ML-KEM, ML-DSA, SLH-DSA, Falcon and hybrid KEMs",
+  "license": "MIT",
+  "type": "module",
+  "sideEffects": false,
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE",
+    "CHANGELOG.md"
+  ],
+  "engines": {
+    "node": ">=20.19"
+  },
+  "scripts": {
+    "build": "tsup src/index.ts --format esm --dts --clean",
+    "test": "vitest run --sequence.shuffle",
+    "prepublishOnly": "npm run build"
+  },
+  "dependencies": {},
+  "devDependencies": {
+    "@noble/hashes": "^2.5.0",
+    "@types/node": "^26.6.12",
+    "tsup": "^8.0.0",
+    "typescript": "^5.5.0",
+    "vitest": "^3.0.0"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/scmwinlinaung/post-quantum-cryptography.git",
+    "directory": "packages/post-quantum"
+  }
+}

@@ -1,0 +1,232 @@
+// Bounded differential fuzz (layer 7 of the validation regime).
+//
+//   node scripts/fuzz.mjs                 # seeded, reproducible run
+//   node scripts/fuzz.mjs --seed 12345    # reproduce / vary a run
+//
+// Phase A — TS-side invariants: random garbage into every public entrypoint
+//   must either succeed with the documented output length or throw a typed
+//   Error with a descriptive message — never crash, never return a wrong
+//   length. Length validation is TS-side only (Dart throws the same errors;
+//   the byte-level agreement is checked in phase B and scripts/cross-check.mjs).
+//
+// Phase B — cross-platform differential oracle: garbage ML-KEM ciphertexts
+//   (correct length) are decapsulated by BOTH twins. FIPS 203's CCA pairing
+//   guarantees both derive the SAME implicit-rejection secret — so random
+//   garbage doubles as a cross-language differential test.
+//
+// Everything is seeded (mulberry32, seed echoed on failure) so any failure
+// is reproducible byte-for-byte.
+
+import { execSync, spawnSync } from 'node:child_process';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+
+const ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
+const DART_PKG = join(ROOT, 'packages', 'postquantum');
+
+const argSeed = process.argv.indexOf('--seed');
+const SEED = argSeed === -1 ? 0x600d : Number(process.argv[argSeed + 1]);
+
+function mulberry32(seed) {
+  let a = seed | 0;
+  return () => {
+    a = (a + 0x6d2b79f5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+const rand = mulberry32(SEED);
+const garbage = (n) => {
+  const out = new Uint8Array(n);
+  for (let i = 0; i < n; i++) out[i] = Math.floor(rand() * 256);
+  return out;
+};
+const hex = (u8) => Buffer.from(u8).toString('hex');
+
+execSync('npm run build', { cwd: join(ROOT, 'packages', 'post-quantum'), stdio: 'pipe' });
+const ts = await import(pathToFileURL(join(ROOT, 'packages', 'post-quantum', 'dist', 'index.js')).href);
+
+let checks = 0;
+const fail = (msg) => {
+  console.error(`fuzz FAILED (seed ${SEED}): ${msg}`);
+  process.exitCode = 1;
+};
+
+/** Expects fn() to throw Error; counts the check otherwise. */
+const expectThrow = (label, fn) => {
+  checks++;
+  try {
+    fn();
+    fail(`${label}: expected a thrown Error, got a return value`);
+  } catch (e) {
+    if (!(e instanceof Error) || e.message === 'Uncaught [object Object]') {
+      fail(`${label}: threw a non-Error (${e})`);
+    }
+  }
+};
+
+/** Expects fn() to return a Uint8Array of exactly `len` bytes. */
+const expectBytes = (label, fn, len) => {
+  checks++;
+  let out;
+  try {
+    out = fn();
+  } catch (e) {
+    fail(`${label}: threw ${e.constructor.name}: ${e.message}`);
+    return;
+  }
+  if (!(out instanceof Uint8Array) || out.length !== len) {
+    fail(`${label}: expected ${len} bytes, got ${out?.length}`);
+  }
+};
+
+const N = Number(process.env.FUZZ_ITERATIONS ?? 60); // per category, bounded
+
+// --- Phase A: TS-side invariants ---------------------------------------------
+for (let i = 0; i < N; i++) {
+  for (const [name, kem] of Object.entries({
+    'ml-kem512': ts.ml_kem512,
+    'ml-kem768': ts.ml_kem768,
+    'ml-kem1024': ts.ml_kem1024,
+  })) {
+    const kp = kem.keygen(garbage(64));
+    const ctLen = kem.lengths.cipherText;
+    // Correct-length garbage ct: decapsulate NEVER throws (implicit rejection).
+    expectBytes(`${name} garbage ct`, () => kem.decapsulate(garbage(ctLen), kp.secretKey), 32);
+    // Wrong lengths: typed errors only.
+    expectThrow(`${name} ct short`, () => kem.decapsulate(garbage(ctLen - 1), kp.secretKey));
+    expectThrow(`${name} ct long`, () => kem.decapsulate(garbage(ctLen + 1), kp.secretKey));
+    expectThrow(`${name} ct empty`, () => kem.decapsulate(new Uint8Array(0), kp.secretKey));
+  }
+
+  {
+    // X25519: random 32B peers are valid points with overwhelming probability
+    // and must never crash; wrong lengths must throw.
+    const sk = garbage(32);
+    expectBytes('x25519 dh garbage peer', () => ts.x25519.getSharedSecret(sk, garbage(32)), 32);
+    expectThrow('x25519 peer short', () => ts.x25519.getSharedSecret(sk, garbage(31)));
+    expectThrow('x25519 sk long', () => ts.x25519.getSharedSecret(garbage(33), garbage(32)));
+  }
+
+  for (const [name, dsa] of Object.entries({
+    'ml-dsa44': ts.ml_dsa44,
+    'ml-dsa65': ts.ml_dsa65,
+    'ml-dsa87': ts.ml_dsa87,
+  })) {
+    const kp = dsa.keygen(garbage(32));
+    const msg = garbage(Math.floor(rand() * 200));
+    const sig = dsa.sign(msg, kp.secretKey);
+    // Garbage OR truncated signatures of the wrong content/length: verify
+    // returns false, never throws (malformed signature is a VALUE — FIPS 204
+    // verification must reject it — while wrong-length KEYS are API misuse
+    // and throw; both twins behave identically here).
+    checks++;
+    const okGarbage = dsa.verify(garbage(sig.length), msg, kp.publicKey);
+    if (okGarbage !== false) fail(`${name} garbage sig verified true`);
+    checks++;
+    const okShort = dsa.verify(sig.subarray(0, sig.length - 1), msg, kp.publicKey);
+    if (okShort !== false) fail(`${name} truncated sig verified true`);
+    // Garbage public key of correct length: verify must not crash either way.
+    checks++;
+    dsa.verify(sig, msg, garbage(kp.publicKey.length));
+  }
+
+  {
+    // X-Wing: garbage ciphertext halves (ML-KEM part garbage + X25519 part
+    // garbage point) decapsulate without throwing.
+    expectBytes('xwing garbage ct', () => ts.ml_kem768_x25519.decapsulate(garbage(1120), garbage(32)), 32);
+    expectThrow('xwing ct short', () => ts.ml_kem768_x25519.decapsulate(garbage(1119), garbage(32)));
+  }
+
+  // Hashes: arbitrary garbage lengths produce the exact requested output
+  // length. SHA-3 is fixed-width (no opts); SHAKE takes {dkLen}.
+  for (const [name, h, len, opts] of [
+    ['sha3-256', ts.sha3_256, 32, false],
+    ['sha3-384', ts.sha3_384, 48, false],
+    ['sha3-512', ts.sha3_512, 64, false],
+    ['shake128', ts.shake128, 51, true],
+    ['shake256', ts.shake256, 97, true],
+  ]) {
+    const n = Math.floor(rand() * 3000);
+    expectBytes(
+      `${name} garbage len ${n}`,
+      () => (opts ? h(garbage(n), { dkLen: len }) : h(garbage(n))),
+      len,
+    );
+  }
+}
+
+// --- Phase B: cross-platform implicit-rejection differential ------------------
+const DIFF_PER_SET = 8;
+const diffCases = [];
+for (const [set, kem] of Object.entries({
+  'ML-KEM-512': ts.ml_kem512,
+  'ML-KEM-768': ts.ml_kem768,
+  'ML-KEM-1024': ts.ml_kem1024,
+})) {
+  const seed = garbage(64);
+  for (let i = 0; i < DIFF_PER_SET; i++) {
+    // Mix of fully random garbage and bit-flips of a real ciphertext.
+    let ct = garbage(kem.lengths.cipherText);
+    if (i % 2 === 1) {
+      const r = kem.encapsulate(kem.keygen(seed).publicKey);
+      ct = Uint8Array.from(r.cipherText);
+      const flips = 1 + Math.floor(rand() * 8);
+      for (let f = 0; f < flips; f++) {
+        const p = Math.floor(rand() * ct.length);
+        ct[p] = ct[p] ^ (1 << Math.floor(rand() * 8));
+      }
+    }
+    diffCases.push({
+      name: `fuzz-${set}-${i}`,
+      algo: `${set.slice(0, 6).toLowerCase()}-kem-reject`.replace('ml-kem', 'ml-kem'),
+      set,
+      seed: hex(seed),
+      ct: hex(ct),
+    });
+  }
+}
+// Map set names to the tool's algo names.
+for (const c of diffCases) {
+  c.algo = `ml-kem${c.set.slice(7).toLowerCase()}-reject`;
+  delete c.set;
+}
+
+const tmp = mkdtempSync(join(tmpdir(), 'pq-fuzz-'));
+try {
+  const inputPath = join(tmp, 'input.json');
+  const dartPath = join(tmp, 'dart.json');
+  writeFileSync(inputPath, JSON.stringify({ cases: diffCases }));
+  const res = spawnSync(
+    'dart',
+    ['run', 'tool/cross_check.dart', 'compute', inputPath, dartPath],
+    { cwd: DART_PKG, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] },
+  );
+  if (res.status !== 0) {
+    fail(`dart compute failed:\n${res.stdout}${res.stderr}`);
+  } else {
+    const dart = JSON.parse(readFileSync(dartPath, 'utf8')).results;
+    const dartByName = new Map(dart.map((r) => [r.name, r.out]));
+    for (const c of diffCases) {
+      checks++;
+      const kem =
+        c.algo === 'ml-kem512-reject' ? ts.ml_kem512 :
+        c.algo === 'ml-kem768-reject' ? ts.ml_kem768 : ts.ml_kem1024;
+      const kp = kem.keygen(Buffer.from(c.seed, 'hex'));
+      const tsKrej = hex(kem.decapsulate(Buffer.from(c.ct, 'hex'), kp.secretKey));
+      const dartKrej = dartByName.get(c.name)?.Krej;
+      if (dartKrej !== tsKrej) {
+        fail(`${c.name}: implicit rejection diverged\n  ts:   ${tsKrej}\n  dart: ${dartKrej}`);
+      }
+    }
+  }
+} finally {
+  rmSync(tmp, { recursive: true, force: true });
+}
+
+if (process.exitCode !== 1) {
+  console.log(`fuzz: ${checks} invariant checks + ${diffCases.length} cross-platform rejection differentials passed (seed ${SEED})`);
+}

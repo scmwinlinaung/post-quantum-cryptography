@@ -1,0 +1,51 @@
+// Algorithm registry: names, spec references and byte lengths for everything
+// this package exposes (or will expose, in later releases). Feeds docs, test
+// length assertions, and the CI parity gate against the TypeScript twin's
+// src/registry.ts — keep rows single-line and identical across both files.
+
+/// One registry row describing an algorithm's identity and sizes (bytes).
+class AlgorithmInfo {
+  const AlgorithmInfo({
+    required this.name,
+    required this.family,
+    required this.fips,
+    this.seedLength,
+    required this.publicKeyLength,
+    required this.secretKeyLength,
+    this.cipherTextLength,
+    this.sharedSecretLength,
+    this.signatureLength,
+    required this.implemented,
+  });
+
+  final String name;
+
+  /// 'kem', 'signature' or 'ecdh'.
+  final String family;
+
+  /// Spec reference, e.g. 'FIPS 203' or 'RFC 7748'.
+  final String fips;
+
+  /// Deterministic keygen seed length, where the API exposes one.
+  final int? seedLength;
+  final int publicKeyLength;
+  final int secretKeyLength;
+  final int? cipherTextLength;
+  final int? sharedSecretLength;
+  final int? signatureLength;
+
+  /// true only after the full 8-layer validation regime passed for v1.
+  final bool implemented;
+}
+
+/// Every algorithm across both releases (rows appear as phases land).
+const List<AlgorithmInfo> algorithms = [
+  AlgorithmInfo(name: 'ml-kem512', family: 'kem', fips: 'FIPS 203', seedLength: 64, publicKeyLength: 800, secretKeyLength: 1632, cipherTextLength: 768, sharedSecretLength: 32, implemented: true),
+  AlgorithmInfo(name: 'ml-kem768', family: 'kem', fips: 'FIPS 203', seedLength: 64, publicKeyLength: 1184, secretKeyLength: 2400, cipherTextLength: 1088, sharedSecretLength: 32, implemented: true),
+  AlgorithmInfo(name: 'ml-kem1024', family: 'kem', fips: 'FIPS 203', seedLength: 64, publicKeyLength: 1568, secretKeyLength: 3168, cipherTextLength: 1568, sharedSecretLength: 32, implemented: true),
+  AlgorithmInfo(name: 'ml-dsa44', family: 'signature', fips: 'FIPS 204', seedLength: 32, publicKeyLength: 1312, secretKeyLength: 2560, signatureLength: 2420, implemented: true),
+  AlgorithmInfo(name: 'ml-dsa65', family: 'signature', fips: 'FIPS 204', seedLength: 32, publicKeyLength: 1952, secretKeyLength: 4032, signatureLength: 3309, implemented: true),
+  AlgorithmInfo(name: 'ml-dsa87', family: 'signature', fips: 'FIPS 204', seedLength: 32, publicKeyLength: 2592, secretKeyLength: 4896, signatureLength: 4627, implemented: true),
+  AlgorithmInfo(name: 'x25519', family: 'ecdh', fips: 'RFC 7748', seedLength: 32, publicKeyLength: 32, secretKeyLength: 32, sharedSecretLength: 32, implemented: true),
+  AlgorithmInfo(name: 'ml-kem768-x25519', family: 'kem', fips: 'draft-connolly-cfrg-xwing-kem', seedLength: 32, publicKeyLength: 1216, secretKeyLength: 32, cipherTextLength: 1120, sharedSecretLength: 32, implemented: true),
+];

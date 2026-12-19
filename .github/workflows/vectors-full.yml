@@ -1,0 +1,40 @@
+name: Full vectors
+
+# Weekly sweep over the COMPLETE upstream vector sets (no committed trim).
+# Proves the trimmed vectors/ directory is never silently lossy: the full
+# upstream files pass both twins exactly like the committed ones.
+
+on:
+  schedule:
+    # Weekly, Sunday 04:11 UTC.
+    - cron: '11 4 * * 0'
+  workflow_dispatch:
+
+jobs:
+  full-vectors:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: dart-lang/setup-dart@v1
+        with:
+          sdk: stable
+      - name: npm ci
+        run: npm ci
+      - name: dart pub get
+        working-directory: packages/postquantum
+        run: dart pub get
+      - name: fetch FULL upstream vectors
+        run: node scripts/fetch-vectors.mjs --full
+      - name: TS suite against full vectors
+        working-directory: packages/post-quantum
+        run: npm test
+      - name: Dart suite against full vectors
+        working-directory: packages/postquantum
+        run: dart test --test-randomize-ordering-seed=random
+      - name: cross-language differential
+        run: node scripts/cross-check.mjs

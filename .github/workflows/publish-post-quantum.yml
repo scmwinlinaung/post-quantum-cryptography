@@ -1,0 +1,122 @@
+name: Publish @winlinaung/post-quantum
+
+# Publishes the npm package when a push to main changes it. The FULL test
+# regime runs in this workflow before anything is released — publishing never
+# trusts a prior CI run.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'packages/post-quantum/**'
+      - 'packages/postquantum/tool/cross_check.dart'
+      - 'vectors/**'
+      - 'scripts/**'
+      - '.github/workflows/publish-post-quantum.yml'
+  workflow_dispatch:
+
+concurrency:
+  group: publish-post-quantum-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  test:
+    name: Full test regime
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: dart-lang/setup-dart@v1
+        with:
+          sdk: stable
+      - name: npm ci
+        run: npm ci
+      - name: 'isomorphic guard (no node: built-ins in src)'
+        run: "! grep -rn 'node:' packages/post-quantum/src"
+      - name: typecheck + build + test (shuffled)
+        working-directory: packages/post-quantum
+        run: |
+          ../../node_modules/.bin/tsc --noEmit
+          npm run build
+          npm test
+      - name: dart pub get
+        working-directory: packages/postquantum
+        run: dart pub get
+      - name: dart analyze + test (randomized order)
+        working-directory: packages/postquantum
+        run: |
+          dart analyze --fatal-infos
+          dart test --test-randomize-ordering-seed=random
+      - name: cross-language differential (both directions)
+        run: node scripts/cross-check.mjs
+      - name: golden fixtures regenerate byte-exactly
+        run: node scripts/gen-golden.mjs --check
+      - name: registry parity
+        run: node scripts/check-registry-parity.mjs
+      - name: bounded fuzz
+        run: node scripts/fuzz.mjs
+
+  publish:
+    name: npm publish
+    needs: test
+    # Skip release- chore commits (version bumps already published).
+    if: github.event_name == 'workflow_dispatch' || !startsWith(github.event.head_commit.message, 'release:')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          registry-url: 'https://registry.npmjs.org'
+      # Instructive skip when the token is missing: set the NPM_TOKEN secret
+      # (npmjs.com → Access Tokens → granular, packages @winlinaung/*) in the
+      # repo's Settings → Secrets and variables → Actions.
+      - name: Check NPM_TOKEN
+        id: token
+        env:
+          NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: |
+          if [ -z "$NPM_TOKEN" ]; then
+            echo "configured=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::NPM_TOKEN secret is not set — skipping npm publish. Add it under Settings → Secrets and variables → Actions to enable publishing."
+          else
+            echo "configured=true" >> "$GITHUB_OUTPUT"
+          fi
+      - if: steps.token.outputs.configured == 'true'
+        name: npm ci + build
+        run: |
+          npm ci
+          npm run build -w @winlinaung/post-quantum
+      - if: steps.token.outputs.configured == 'true'
+        name: Publish if version is new
+        working-directory: packages/post-quantum
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: |
+          node <<'EOF'
+            const { execSync } = require('node:child_process');
+            const local = require('./package.json').version;
+            let registry;
+            try {
+              registry = execSync(`npm view ${require('./package.json').name} version`, {
+                encoding: 'utf8',
+              }).trim();
+            } catch {
+              registry = null; // E404 — first release
+            }
+            if (registry === local) {
+              console.log(`${local} is already published — nothing to do`);
+            } else if (registry !== null) {
+              throw new Error(
+                `local version ${local} differs from published ${registry} — ` +
+                  'bump package.json to a fresh version to publish',
+              );
+            } else {
+              execSync('npm publish --access public', { stdio: 'inherit' });
+              console.log(`published ${local} (first release)`);
+            }
+          EOF

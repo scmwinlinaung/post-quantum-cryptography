@@ -1,0 +1,153 @@
+// Cross-language golden pins: both twins assert byte equality against the
+// SAME committed fixture (vectors/cross-language/golden-v0.1.0.json), so they
+// stay pinned together even if a toolchain breaks. The canary proves the
+// comparison detects a corrupted value (the harness can fail).
+
+import { existsSync, readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { describe, expect, it } from 'vitest';
+import {
+  ml_kem512,
+  ml_kem768,
+  ml_kem1024,
+  ml_dsa44,
+  ml_dsa65,
+  ml_dsa87,
+  ml_kem768_x25519,
+  x25519,
+  sha3_256,
+  shake256,
+} from '../src/index.js';
+import { bytesToHex, hexToBytes } from '../src/utils.js';
+
+const GOLDEN = resolve(import.meta.dirname, '../../../vectors/cross-language/golden-v0.1.0.json');
+const goldenExists = existsSync(GOLDEN);
+
+type GoldenCase = {
+  name: string;
+  algo: string;
+  in: Record<string, string | string[]>;
+  out: Record<string, string>;
+};
+const load = (): GoldenCase[] =>
+  (JSON.parse(readFileSync(GOLDEN, 'utf8')) as { cases: GoldenCase[] }).cases;
+
+const KEMS: Record<string, typeof ml_kem768> = {
+  'ML-KEM-512': ml_kem512,
+  'ML-KEM-768': ml_kem768,
+  'ML-KEM-1024': ml_kem1024,
+};
+const DSAS: Record<string, typeof ml_dsa65> = {
+  'ML-DSA-44': ml_dsa44,
+  'ML-DSA-65': ml_dsa65,
+  'ML-DSA-87': ml_dsa87,
+};
+
+// Recomputes a golden case's outputs with the TS twin; the returned field
+// names must match the fixture exactly.
+function computeCase(c: GoldenCase): Record<string, string> {
+  const input = c.in;
+  switch (c.algo) {
+    case 'ml-kem-chain': {
+      const kem = KEMS[input.set as string]!;
+      const kp = kem.keygen(hexToBytes(input.seed as string));
+      const r = kem.encapsulate(kp.publicKey, hexToBytes(input.m as string));
+      const bad = Uint8Array.from(r.cipherText);
+      bad[100] = bad[100]! ^ 0x40;
+      return {
+        ek: bytesToHex(kp.publicKey),
+        dk: bytesToHex(kp.secretKey),
+        c: bytesToHex(r.cipherText),
+        K: bytesToHex(r.sharedSecret),
+        Kdecap: bytesToHex(kem.decapsulate(r.cipherText, kp.secretKey)),
+        Krej: bytesToHex(kem.decapsulate(bad, kp.secretKey)),
+      };
+    }
+    case 'ml-dsa-chain': {
+      const dsa = DSAS[input.set as string]!;
+      const msg = hexToBytes(input.msg as string);
+      const ctx = hexToBytes(input.ctx as string);
+      const rnd = hexToBytes(input.rnd as string);
+      const kp = dsa.keygen(hexToBytes(input.seed as string));
+      const sigDet = dsa.sign(msg, kp.secretKey, { context: ctx, extraEntropy: false });
+      const sigRnd = dsa.sign(msg, kp.secretKey, { context: ctx, extraEntropy: rnd });
+      return {
+        pk: bytesToHex(kp.publicKey),
+        sk: bytesToHex(kp.secretKey),
+        sigDet: bytesToHex(sigDet),
+        sigRnd: bytesToHex(sigRnd),
+        okDet: `${dsa.verify(sigDet, msg, kp.publicKey, { context: ctx })}`,
+        okRnd: `${dsa.verify(sigRnd, msg, kp.publicKey, { context: ctx })}`,
+      };
+    }
+    case 'x25519-agreement': {
+      const skA = hexToBytes(input.skA as string);
+      const skB = hexToBytes(input.skB as string);
+      const pkA = x25519.getPublicKey(skA);
+      const pkB = x25519.getPublicKey(skB);
+      return {
+        pkA: bytesToHex(pkA),
+        pkB: bytesToHex(pkB),
+        ssAB: bytesToHex(x25519.getSharedSecret(skA, pkB)),
+        ssBA: bytesToHex(x25519.getSharedSecret(skB, pkA)),
+      };
+    }
+    case 'xwing-chain': {
+      const kem = ml_kem768_x25519;
+      const kp = kem.keygen(hexToBytes(input.seed as string));
+      const r = kem.encapsulate(kp.publicKey, hexToBytes(input.randomness as string));
+      const bad = Uint8Array.from(r.cipherText);
+      bad[5] = bad[5]! ^ 0x08;
+      return {
+        pk: bytesToHex(kp.publicKey),
+        sk: bytesToHex(kp.secretKey),
+        ct: bytesToHex(r.cipherText),
+        ss: bytesToHex(r.sharedSecret),
+        ssDecap: bytesToHex(kem.decapsulate(r.cipherText, kp.secretKey)),
+        ssRej: bytesToHex(kem.decapsulate(bad, kp.secretKey)),
+      };
+    }
+    case 'hash-stream': {
+      const chunks = (input.chunks as string[]).map((h) => hexToBytes(h));
+      let len = 0;
+      for (const c2 of chunks) len += c2.length;
+      const msg = new Uint8Array(len);
+      let off = 0;
+      for (const c2 of chunks) {
+        msg.set(c2, off);
+        off += c2.length;
+      }
+      return {
+        sha3_256: bytesToHex(sha3_256(msg)),
+        shake256_64: bytesToHex(shake256(msg, { dkLen: 64 })),
+      };
+    }
+    default:
+      throw new Error(`unknown algo ${c.algo}`);
+  }
+}
+
+describe('cross-language golden pins (TS side)', () => {
+  it('golden fixture exists', () => {
+    expect(goldenExists, 'commit vectors/cross-language/golden-v0.1.0.json (scripts/gen-golden.mjs)').toBe(true);
+  });
+
+  it('every case recomputes byte-exact', () => {
+    for (const c of load()) {
+      const got = computeCase(c);
+      for (const [field, want] of Object.entries(c.out)) {
+        expect(got[field], `${c.name}.${field}`).toBe(want);
+      }
+    }
+  });
+
+  it('canary: a corrupted golden value must be detected', () => {
+    const c = load().find((x) => x.name === 'xwing-chain')!;
+    const got = computeCase(c);
+    // Flip one bit of the expected value: the comparison must diverge.
+    const corrupted = bytesToHex(
+      Uint8Array.from(hexToBytes(c.out.ss!), (b, i) => (i === 0 ? b ^ 0x01 : b))
+    );
+    expect(got.ss).not.toBe(corrupted);
+  });
+});

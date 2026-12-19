@@ -1,0 +1,15 @@
+{
+  "name": "post-quantum-cryptography-monorepo",
+  "private": true,
+  "type": "module",
+  "workspaces": [
+    "packages/post-quantum",
+    "apps/demo-web"
+  ],
+  "scripts": {
+    "test": "npm test -w @winlinaung/post-quantum",
+    "cross-check": "node scripts/cross-check.mjs",
+    "parity": "node scripts/check-registry-parity.mjs",
+    "fetch-vectors": "node scripts/fetch-vectors.mjs"
+  }
+}
