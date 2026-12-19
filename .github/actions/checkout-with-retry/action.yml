@@ -1,0 +1,24 @@
+name: 'checkout with ref-lag retry'
+description: >-
+  actions/checkout with retries for push-triggered runs that start before the
+  commit is visible to the git backend (checkout fails with
+  "couldn't find remote ref <sha>").
+
+runs:
+  using: composite
+  steps:
+    - uses: actions/checkout@v4
+      id: first
+    - name: 'wait 20s for ref propagation'
+      if: failure() && steps.first.outcome == 'failure'
+      run: sleep 20
+      shell: bash
+    - uses: actions/checkout@v4
+      id: second
+      if: failure() && steps.first.outcome == 'failure'
+    - name: 'wait 40s for ref propagation'
+      if: failure() && steps.second.outcome == 'failure'
+      run: sleep 40
+      shell: bash
+    - uses: actions/checkout@v4
+      if: failure() && steps.second.outcome == 'failure'

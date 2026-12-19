@@ -15,7 +15,7 @@ jobs:
     name: Dart tests (post_quantum_cryptography)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: ./.github/actions/checkout-with-retry
       - uses: dart-lang/setup-dart@v1
         with:
           sdk: stable
@@ -35,7 +35,7 @@ jobs:
     name: Node tests (@winlinaung/post-quantum)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: ./.github/actions/checkout-with-retry
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -58,7 +58,7 @@ jobs:
     needs: [dart-test, node-test]
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: ./.github/actions/checkout-with-retry
       - uses: dart-lang/setup-dart@v1
         with:
           sdk: stable
@@ -82,7 +82,7 @@ jobs:
     name: Flutter demo app
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: ./.github/actions/checkout-with-retry
       - uses: subosito/flutter-action@v2
         with:
           channel: stable

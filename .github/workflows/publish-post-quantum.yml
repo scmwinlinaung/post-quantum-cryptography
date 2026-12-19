@@ -24,7 +24,7 @@ jobs:
     name: Full test regime
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: ./.github/actions/checkout-with-retry
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -66,7 +66,7 @@ jobs:
     if: github.event_name == 'workflow_dispatch' || !startsWith(github.event.head_commit.message, 'release:')
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: ./.github/actions/checkout-with-retry
       - uses: actions/setup-node@v4
         with:
           node-version: 22
