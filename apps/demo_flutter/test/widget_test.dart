@@ -1,6 +1,6 @@
 // End-to-end smoke of the demo: establish the ML-KEM channel, send a signed
 // message, and confirm the receiver verified it. Exercises the real
-// `postquantum` implementations (keygen/encapsulate/decapsulate/sign/verify).
+// `post_quantum_cryptography` implementations (keygen/encapsulate/decapsulate/sign/verify).
 
 import 'package:demo_flutter/main.dart';
 import 'package:flutter/material.dart';

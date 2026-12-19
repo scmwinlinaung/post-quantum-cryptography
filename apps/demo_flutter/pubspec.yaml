@@ -1,6 +1,6 @@
 name: demo_flutter
 description: >-
-  Demo Flutter app for the postquantum package: ML-KEM key exchange and
+  Demo Flutter app for the post_quantum_cryptography package: ML-KEM key exchange and
   ML-DSA-signed messages between two simulated parties.
 publish_to: 'none'
 version: 1.0.0+1
@@ -12,8 +12,8 @@ dependencies:
   cupertino_icons: ^1.0.8
   flutter:
     sdk: flutter
-  postquantum:
-    path: ../../packages/postquantum
+  post_quantum_cryptography:
+    path: ../../packages/post_quantum_cryptography
 
 dev_dependencies:
   flutter_lints: ^6.0.0

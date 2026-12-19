@@ -3,7 +3,7 @@
 Post-quantum cryptography in pure TypeScript: ML-KEM, ML-DSA, SLH-DSA,
 Falcon and hybrid KEMs. Runs in Node.js and browsers, no native code, with
 an identical API and byte-identical outputs to its Dart twin
-[`postquantum`](https://pub.dev/packages/postquantum) — so the two packages
+[`post_quantum_cryptography`](https://pub.dev/packages/post_quantum_cryptography) — so the two packages
 can be validated against each other.
 
 ## Algorithms

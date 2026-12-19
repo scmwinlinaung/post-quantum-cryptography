@@ -4,7 +4,7 @@
 
 import 'dart:typed_data';
 
-import 'package:postquantum/postquantum.dart';
+import 'package:post_quantum_cryptography/post_quantum_cryptography.dart';
 import 'package:test/test.dart';
 
 void main() {

@@ -32,7 +32,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
-import 'package:postquantum/postquantum.dart';
+import 'package:post_quantum_cryptography/post_quantum_cryptography.dart';
 
 void main(List<String> args) {
   if (args.length != 3 || !['compute', 'verify'].contains(args[0])) {

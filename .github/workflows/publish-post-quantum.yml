@@ -9,7 +9,7 @@ on:
     branches: [main]
     paths:
       - 'packages/post-quantum/**'
-      - 'packages/postquantum/tool/cross_check.dart'
+      - 'packages/post_quantum_cryptography/tool/cross_check.dart'
       - 'vectors/**'
       - 'scripts/**'
       - '.github/workflows/publish-post-quantum.yml'
@@ -43,10 +43,10 @@ jobs:
           npm run build
           npm test
       - name: dart pub get
-        working-directory: packages/postquantum
+        working-directory: packages/post_quantum_cryptography
         run: dart pub get
       - name: dart analyze + test (randomized order)
-        working-directory: packages/postquantum
+        working-directory: packages/post_quantum_cryptography
         run: |
           dart analyze --fatal-infos
           dart test --test-randomize-ordering-seed=random

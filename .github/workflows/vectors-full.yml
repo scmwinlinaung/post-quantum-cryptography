@@ -26,7 +26,7 @@ jobs:
       - name: npm ci
         run: npm ci
       - name: dart pub get
-        working-directory: packages/postquantum
+        working-directory: packages/post_quantum_cryptography
         run: dart pub get
       - name: fetch FULL upstream vectors
         run: node scripts/fetch-vectors.mjs --full
@@ -34,7 +34,7 @@ jobs:
         working-directory: packages/post-quantum
         run: npm test
       - name: Dart suite against full vectors
-        working-directory: packages/postquantum
+        working-directory: packages/post_quantum_cryptography
         run: dart test --test-randomize-ordering-seed=random
       - name: cross-language differential
         run: node scripts/cross-check.mjs

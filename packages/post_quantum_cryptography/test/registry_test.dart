@@ -4,7 +4,7 @@
 // live instance it describes (cross-language parity itself runs in CI via
 // scripts/check-registry-parity.mjs).
 
-import 'package:postquantum/postquantum.dart';
+import 'package:post_quantum_cryptography/post_quantum_cryptography.dart';
 import 'package:test/test.dart';
 
 void main() {

@@ -5,7 +5,7 @@ One repository, two twin packages for post-quantum cryptography:
 | Package | Registry | Language |
 | --- | --- | --- |
 | [`@winlinaung/post-quantum`](packages/post-quantum) | npm | TypeScript (Node ≥ 20.19 and browsers) |
-| [`postquantum`](packages/postquantum) | pub.dev | Dart (VM and Flutter) |
+| [`post_quantum_cryptography`](packages/post_quantum_cryptography) | pub.dev | Dart (VM and Flutter) |
 
 The twins share one API shape, one set of official test vectors, and one
 validation regime — every public operation is asserted byte-for-byte
@@ -30,7 +30,7 @@ package's README for the phase table.
 ## Repository layout
 
 ```
-packages/postquantum     Dart package (pub.dev)
+packages/post_quantum_cryptography     Dart package (pub.dev)
 packages/post-quantum    TypeScript package (npm)
 apps/demo-web            browser playground for the npm package
 apps/demo_flutter        Flutter demo app for the Dart package
@@ -44,7 +44,7 @@ scripts/                 fetch-vectors, cross-language checks, registry parity, 
 npm install                       # TS workspaces + deps
 node scripts/fetch-vectors.mjs    # vendor official test vectors into vectors/
 npm test -w @winlinaung/post-quantum
-cd packages/postquantum && dart pub get && dart test --test-randomize-ordering-seed=random
+cd packages/post_quantum_cryptography && dart pub get && dart test --test-randomize-ordering-seed=random
 node scripts/cross-check.mjs      # Dart == JS byte-for-byte proof
 node scripts/check-registry-parity.mjs
 ```

@@ -1,13 +1,13 @@
 // PQC chat demo: two simulated parties (Alice and Bob) establish a shared
 // secret with a KEM, then exchange ML-DSA-signed messages. Everything runs
-// locally — this app is a teaching demo for the `postquantum` package, not a
+// locally — this app is a teaching demo for the `post_quantum_cryptography` package, not a
 // real transport.
 
 import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
-import 'package:postquantum/postquantum.dart';
+import 'package:post_quantum_cryptography/post_quantum_cryptography.dart';
 
 void main() => runApp(const PqcDemoApp());
 

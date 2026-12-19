@@ -6,8 +6,8 @@
 import 'dart:io';
 import 'dart:typed_data';
 
-import 'package:postquantum/postquantum.dart';
-import 'package:postquantum/src/hashes/keccak.dart';
+import 'package:post_quantum_cryptography/post_quantum_cryptography.dart';
+import 'package:post_quantum_cryptography/src/hashes/keccak.dart';
 import 'package:test/test.dart';
 
 final vectorsDir = Directory('../../vectors/hashes');

@@ -24,7 +24,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
-const DART_PKG = join(ROOT, 'packages', 'postquantum');
+const DART_PKG = join(ROOT, 'packages', 'post_quantum_cryptography');
 
 const argSeed = process.argv.indexOf('--seed');
 const SEED = argSeed === -1 ? 0x600d : Number(process.argv[argSeed + 1]);

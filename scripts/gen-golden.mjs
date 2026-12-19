@@ -4,7 +4,7 @@
 // Inputs are FIXED literals (seeds drawn from the committed ACVP vectors,
 // messages/randomness from hex constants) so the file is fully reproducible.
 // Outputs are computed by the TypeScript twin; both suites
-// (test/golden.test.ts, packages/postquantum/test/golden_test.dart) assert
+// (test/golden.test.ts, packages/post_quantum_cryptography/test/golden_test.dart) assert
 // byte equality against this file independently, pinning the twins together
 // even if a toolchain breaks.
 //

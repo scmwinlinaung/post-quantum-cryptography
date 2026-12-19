@@ -10,6 +10,8 @@
     "test": "npm test -w @winlinaung/post-quantum",
     "cross-check": "node scripts/cross-check.mjs",
     "parity": "node scripts/check-registry-parity.mjs",
-    "fetch-vectors": "node scripts/fetch-vectors.mjs"
+    "fetch-vectors": "node scripts/fetch-vectors.mjs",
+    "demo:web": "npm run dev -w @winlinaung/demo-web",
+    "demo:flutter": "cd apps/demo_flutter && flutter run"
   }
 }

@@ -1,4 +1,4 @@
-name: Publish postquantum (pub.dev)
+name: Publish post_quantum_cryptography (pub.dev)
 
 # pub.dev automated publishing: triggered by version tags (vX.Y.Z) and
 # authenticated via OpenID Connect — no pub.dev credential is stored.
@@ -6,7 +6,7 @@ name: Publish postquantum (pub.dev)
 # One-time setup (after the first MANUAL release — pub.dev requires the
 # first publish of a package to be performed from a logged-in machine with
 # `dart pub publish`):
-#   pub.dev/packages/postquantum/admin → Automated publishing →
+#   pub.dev/packages/post_quantum_cryptography/admin → Automated publishing →
 #   repository: <this repo>, tag pattern: v{{version}}
 #
 # The vX.Y.Z tag belongs to the Dart package.
@@ -18,7 +18,7 @@ on:
   workflow_dispatch:
 
 concurrency:
-  group: publish-postquantum-${{ github.ref }}
+  group: publish-post-quantum-cryptography-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
@@ -43,10 +43,10 @@ jobs:
           npm run build
           npm test
       - name: dart pub get
-        working-directory: packages/postquantum
+        working-directory: packages/post_quantum_cryptography
         run: dart pub get
       - name: dart analyze + test (randomized order)
-        working-directory: packages/postquantum
+        working-directory: packages/post_quantum_cryptography
         run: |
           dart analyze --fatal-infos
           dart test --test-randomize-ordering-seed=random
@@ -57,7 +57,7 @@ jobs:
       - name: registry parity
         run: node scripts/check-registry-parity.mjs
       - name: tag version matches pubspec
-        working-directory: packages/postquantum
+        working-directory: packages/post_quantum_cryptography
         run: |
           TAG="${GITHUB_REF_NAME#v}"
           PUBSPEC="$(sed -n 's/^version: \([0-9.]*\).*/\1/p' pubspec.yaml)"
@@ -74,6 +74,6 @@ jobs:
       contents: read
     uses: dart-lang/setup-dart/.github/workflows/publish.yml@v1
     with:
-      working-directory: packages/postquantum
+      working-directory: packages/post_quantum_cryptography
       use-flutter: false
       sdk: stable

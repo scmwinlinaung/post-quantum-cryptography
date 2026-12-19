@@ -4,7 +4,7 @@
 // the release that adds each algorithm family.
 import 'dart:typed_data';
 
-import 'package:postquantum/postquantum.dart';
+import 'package:post_quantum_cryptography/post_quantum_cryptography.dart';
 
 void main() {
   final message = Uint8List.fromList('post-quantum'.codeUnits);

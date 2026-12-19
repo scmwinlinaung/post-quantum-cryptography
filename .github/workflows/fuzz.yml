@@ -31,7 +31,7 @@ jobs:
       - name: npm ci
         run: npm ci
       - name: dart pub get
-        working-directory: packages/postquantum
+        working-directory: packages/post_quantum_cryptography
         run: dart pub get
       - name: fuzz (seeded, reproducible)
         run: node scripts/fuzz.mjs ${{ github.event.inputs.seed && format('--seed {0}', github.event.inputs.seed) || '' }}

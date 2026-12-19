@@ -1,4 +1,4 @@
-# postquantum
+# post_quantum_cryptography
 
 Pure-Dart post-quantum cryptography. No dependencies, works in Flutter and
 the Dart VM, with an identical API and byte-identical outputs to its
@@ -32,13 +32,13 @@ byte-for-byte cross-language checks):
 
 ```yaml
 dependencies:
-  postquantum: ^0.1.0
+  post_quantum_cryptography: ^0.1.0
 ```
 
 ## Usage
 
 ```dart
-import 'package:postquantum/postquantum.dart';
+import 'package:post_quantum_cryptography/post_quantum_cryptography.dart';
 
 // Key encapsulation (ML-KEM-768).
 final kem = mlKem768;

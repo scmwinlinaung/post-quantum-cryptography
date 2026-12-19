@@ -12,7 +12,7 @@ concurrency:
 
 jobs:
   dart-test:
-    name: Dart tests (postquantum)
+    name: Dart tests (post_quantum_cryptography)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -20,15 +20,15 @@ jobs:
         with:
           sdk: stable
       - name: dart pub get
-        working-directory: packages/postquantum
+        working-directory: packages/post_quantum_cryptography
         run: dart pub get
       - name: dart analyze
-        working-directory: packages/postquantum
+        working-directory: packages/post_quantum_cryptography
         run: dart analyze --fatal-infos
       # Randomized ordering, seed echoed for reproduction — security code
       # must not depend on execution order.
       - name: dart test (NIST CAVP KATs, randomized order)
-        working-directory: packages/postquantum
+        working-directory: packages/post_quantum_cryptography
         run: dart test --test-randomize-ordering-seed=random
 
   node-test:
@@ -69,7 +69,7 @@ jobs:
       - name: npm ci
         run: npm ci
       - name: dart pub get
-        working-directory: packages/postquantum
+        working-directory: packages/post_quantum_cryptography
         run: dart pub get
       - name: cross-check hash streams
         run: node scripts/cross-check.mjs

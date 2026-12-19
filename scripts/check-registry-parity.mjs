@@ -13,7 +13,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
-const DART_REGISTRY = join(ROOT, 'packages', 'postquantum', 'lib', 'src', 'registry.dart');
+const DART_REGISTRY = join(ROOT, 'packages', 'post_quantum_cryptography', 'lib', 'src', 'registry.dart');
 const TS_REGISTRY = join(ROOT, 'packages', 'post-quantum', 'src', 'registry.ts');
 
 if (!existsSync(DART_REGISTRY) || !existsSync(TS_REGISTRY)) {
