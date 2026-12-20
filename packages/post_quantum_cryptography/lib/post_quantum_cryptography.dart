@@ -18,8 +18,9 @@
 ///
 /// The same algorithms ship as an identical TypeScript API in the npm
 /// package `@winlinaung/post-quantum`; both implementations are validated
-/// byte-for-byte against the official NIST ACVP / Wycheproof vectors and
-/// against each other.
+/// byte-for-byte against the official NIST ACVP/CAVP vectors and against
+/// each other (live differential checks, committed golden fixtures, and a
+/// seeded cross-platform fuzz over malformed inputs).
 ///
 /// **Security note**: not audited, not constant-time. Read SECURITY.md
 /// before using this in production.

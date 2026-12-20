@@ -1,5 +1,39 @@
 # Changelog
 
+## 0.2.3
+
+- **Marketing GIF in the README** — the web playground playing the full
+  story live (ML-KEM-768 keygen → encapsulate → decapsulate "secrets match ✓"
+  → tampered ciphertext implicitly rejected; ML-DSA-65 sign → verify
+  "valid ✓" → tampered signature "rejected ✗"). Recorded from the real
+  playground; the deployed playground auto-plays it via `#demo`.
+- Playground: added a guided "▶ Play the demo" driver (the same sequence the
+  GIF records), auto-play on `#demo`, and a pulse highlight on the active
+  step. Fixed the footer's wrong Dart package name.
+- Docs accuracy: the validation-regime claim no longer cites Wycheproof
+  groups (they were never wired — the regime is ACVP/CAVP vectors, ≥100
+  fresh-entropy roundtrips per set, adversarial corruption, cross-language
+  fixtures, and a seeded differential fuzz); Falcon and the P-256/P-384
+  hybrid rows are now explicitly marked *(planned)* with their target
+  versions; the HQC note reflects its March 2025 NIST selection; stale
+  "← this release" markers and the `^0.2.0` install snippet refreshed.
+- Dart example: replaced the SHA-3-only stub with a runnable tour of
+  ML-KEM (encapsulate/decapsulate + implicit rejection), ML-DSA
+  (hedged/deterministic + tampered verify), and the hashes.
+- README overhaul in both packages: version/CI/license/zero-deps badges, a
+  "Why post-quantum?" intro, key & artifact size tables straight from the
+  package registry (identical across both twins), platform support, and
+  honest performance expectations (SLH-DSA s-variants are minutes-slow in
+  pure JS/Dart). Relative SECURITY.md/LICENSE links replaced with absolute
+  ones so they render on npm and pub.dev.
+- Package metadata accuracy: the npm description no longer advertises
+  unshipped Falcon and now carries keywords/homepage/bugs; the pubspec
+  description now lists shipped SLH-DSA and SHA-2/HMAC, plus
+  homepage/issue_tracker/extra topics.
+- **No algorithm code changed** — docs, example, and the demo app only; the
+  full vector suite passes unchanged.
+
+
 ## 0.2.2
 
 - README: added a "Playground" section linking the in-browser demo

@@ -1,7 +1,21 @@
 {
   "name": "@winlinaung/post-quantum",
-  "version": "0.2.2",
-  "description": "Post-quantum cryptography in pure TypeScript: ML-KEM, ML-DSA, SLH-DSA, Falcon and hybrid KEMs",
+  "version": "0.2.3",
+  "description": "Post-quantum cryptography in pure TypeScript: ML-KEM, ML-DSA, SLH-DSA (FIPS 203/204/205), X-Wing hybrid, X25519, SHA-3/SHAKE — zero dependencies",
+  "keywords": [
+    "post-quantum",
+    "ml-kem",
+    "ml-dsa",
+    "slh-dsa",
+    "kyber",
+    "dilithium",
+    "sphincs",
+    "x-wing",
+    "cryptography",
+    "sha3"
+  ],
+  "homepage": "https://scmwinlinaung.github.io/post-quantum-cryptography/",
+  "bugs": "https://github.com/scmwinlinaung/post-quantum-cryptography/issues",
   "license": "MIT",
   "type": "module",
   "sideEffects": false,

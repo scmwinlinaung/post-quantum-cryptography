@@ -1,25 +1,47 @@
-// Minimal example: SHA-3 and SHAKE from the postquantum package.
-//
-// ML-KEM / ML-DSA usage examples land with v0.1.0 — see the README table for
-// the release that adds each algorithm family.
+// Runnable tour of the package: key encapsulation (ML-KEM-768), signatures
+// (ML-DSA-65), and the hashes underneath them. Fixed seeds make the output
+// reproducible; drop them for fresh randomness. Run: dart run example/main.dart
 import 'dart:typed_data';
 
 import 'package:post_quantum_cryptography/post_quantum_cryptography.dart';
 
+Uint8List _seed(int n, int fill) => Uint8List(n)..fillRange(0, n, fill);
+
 void main() {
-  final message = Uint8List.fromList('post-quantum'.codeUnits);
+  // --- Key encapsulation (ML-KEM-768, FIPS 203) -----------------------------
+  // Alice publishes a key pair; Bob encapsulates a shared secret to it; only
+  // Alice's secret key decapsulates the same secret.
+  final alice = mlKem768.keygen(_seed(64, 0x01));
+  final bob = mlKem768.keygen(_seed(64, 0x02));
+  final enc = mlKem768.encapsulate(alice.publicKey);
+  final decapsulated = mlKem768.decapsulate(enc.cipherText, alice.secretKey);
+  print('ML-KEM-768 ciphertext: ${enc.cipherText.length} bytes');
+  print('  Bob derived:   ${bytesToHex(enc.sharedSecret)}');
+  print('  Alice derived: ${bytesToHex(decapsulated)}');
+  print('  match: ${bytesEqual(enc.sharedSecret, decapsulated)}');
 
-  // Fixed-output hashes.
-  print('SHA3-256: ${bytesToHex(sha3_256([message]))}');
-  print('SHA3-512: ${bytesToHex(sha3_512([message]))}');
+  // Flip one ciphertext bit: no exception, but a DIFFERENT secret (FIPS 203
+  // implicit rejection — the malleability countermeasure).
+  final tampered = Uint8List.fromList(enc.cipherText);
+  tampered[tampered.length >> 1] ^= 0x01;
+  final rejected = mlKem768.decapsulate(tampered, alice.secretKey);
+  print('  tampered ct -> same secret? '
+      '${bytesEqual(rejected, enc.sharedSecret)} (false = rejected)');
 
-  // Extendable-output functions: squeeze as many bytes as you need.
-  print('SHAKE256 (64 B): ${bytesToHex(shake256([message], 64))}');
+  // --- Signatures (ML-DSA-65, FIPS 204) --------------------------------------
+  // Hedged by default; extraEntropy: false gives the deterministic FIPS 204
+  // variant (Appendix A).
+  final msg = Uint8List.fromList('post-quantum'.codeUnits);
+  final signer = mlDsa65.keygen(_seed(32, 0x03));
+  final sig = mlDsa65.sign(msg, signer.secretKey, extraEntropy: false);
+  print('ML-DSA-65 signature: ${sig.length} bytes');
+  print('  verify (untampered): ${mlDsa65.verify(sig, msg, signer.publicKey)}');
+  sig[sig.length >> 1] ^= 0x01;
+  print('  verify (1 flipped bit): ${mlDsa65.verify(sig, msg, signer.publicKey)}');
+  wipe(sig);
 
-  // Streaming absorb/squeeze for large inputs.
-  final xof = ShakeXof.shake128()..absorb(message)..absorbFinal();
-  final first = xof.squeeze(32);
-  final second = xof.squeeze(32);
-  print('SHAKE128 stream: ${bytesToHex(first)}${bytesToHex(second)}');
-  print('matches one-shot: ${bytesEqual(shake128([message], 64), concatBytes([first, second]))}');
+  // --- Hashes (FIPS 202 / FIPS 180-4) ----------------------------------------
+  print('SHA3-256: ${bytesToHex(sha3_256([msg]))}');
+  print('SHAKE256 (64 B): ${bytesToHex(shake256([msg], 64))}');
+  print('SHA-256: ${bytesToHex(sha256([msg]))}');
 }

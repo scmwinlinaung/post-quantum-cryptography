@@ -341,3 +341,49 @@ for (const row of rows) {
     <span class="badge ${match ? 'ok' : 'bad'}">${match ? 'secrets match ✓' : 'MISMATCH'}</span></div>
     <div class="hex"><span class="dim">shared secret:</span> ${hexPreview(ssAB, 32)}</div>`);
 }
+
+// --- Guided demo ---------------------------------------------------------------
+// Plays the full story once: KEM keygen → encapsulate → decapsulate ("secrets
+// match ✓") → tampered ciphertext (implicit rejection), then ML-DSA keygen →
+// sign → verify ("valid ✓") → tampered signature ("rejected ✗"). The header
+// button triggers it; `#demo` in the URL auto-plays (shareable deep link).
+const sleep = (ms: number): Promise<void> =>
+  new Promise((resolve) => setTimeout(resolve, ms));
+
+let demoRunning = false;
+
+/** Scroll to `btn`, pulse-highlight it, click it, hold the result visible. */
+async function press(btn: HTMLButtonElement, holdMs: number): Promise<void> {
+  btn.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  await sleep(400);
+  btn.classList.add('demo-pulse');
+  btn.click();
+  await sleep(holdMs);
+  btn.classList.remove('demo-pulse');
+}
+
+async function playDemo(): Promise<void> {
+  if (demoRunning) return;
+  demoRunning = true;
+  document.body.classList.add('demo-playing');
+  try {
+    await press(kemBtn.keygen, 1600);
+    await press(kemBtn.encap, 1600);
+    await press(kemBtn.decap, 2000);
+    await press(kemBtn.tamper, 2200);
+    await press(dsaBtn.keygen, 1600);
+    await press(dsaBtn.sign, 1700);
+    await press(dsaBtn.verify, 1900);
+    await press(dsaBtn.tamper, 2200);
+  } finally {
+    document.body.classList.remove('demo-playing');
+    demoRunning = false;
+  }
+}
+
+document.getElementById('play-demo')?.addEventListener('click', playDemo);
+if (location.hash === '#demo') {
+  // let the page settle first — a shareable #demo link (and a screen
+  // recording that opens it) should show the pristine page for a beat
+  void sleep(1500).then(playDemo);
+}
