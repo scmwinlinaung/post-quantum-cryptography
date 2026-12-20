@@ -18,11 +18,11 @@ dev_dependencies:
   lints: ^5.0.0
   test: ^1.25.0
 
+# pub.dev allows at most 5 topics. slh-dsa/x25519 are covered by the
+# description text and algorithm names in the API docs.
 topics:
   - cryptography
   - post-quantum
   - ml-kem
   - ml-dsa
-  - slh-dsa
   - security
-  - x25519
