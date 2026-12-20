@@ -19,7 +19,9 @@
   "← this release" markers and the `^0.2.0` install snippet refreshed.
 - Dart example: replaced the SHA-3-only stub with a runnable tour of
   ML-KEM (encapsulate/decapsulate + implicit rejection), ML-DSA
-  (hedged/deterministic + tampered verify), and the hashes.
+  (hedged/deterministic + tampered verify), and the hashes; dropped an
+  unused `bob` key pair (a KEM encapsulator needs no key pair of their
+  own) that tripped `dart analyze --fatal-infos` in CI.
 - README overhaul in both packages: version/CI/license/zero-deps badges, a
   "Why post-quantum?" intro, key & artifact size tables straight from the
   package registry (identical across both twins), platform support, and

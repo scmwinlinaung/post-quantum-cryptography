@@ -12,7 +12,8 @@ void main() {
   // Alice publishes a key pair; Bob encapsulates a shared secret to it; only
   // Alice's secret key decapsulates the same secret.
   final alice = mlKem768.keygen(_seed(64, 0x01));
-  final bob = mlKem768.keygen(_seed(64, 0x02));
+  // The encapsulating party needs no key pair of their own — just Alice's
+  // public key.
   final enc = mlKem768.encapsulate(alice.publicKey);
   final decapsulated = mlKem768.decapsulate(enc.cipherText, alice.secretKey);
   print('ML-KEM-768 ciphertext: ${enc.cipherText.length} bytes');
