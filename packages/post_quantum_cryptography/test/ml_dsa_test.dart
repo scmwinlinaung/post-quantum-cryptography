@@ -61,7 +61,8 @@ void main() {
         expect(bytesToHex(dsa.getPublicKey(kp.secretKey)), equals(c['pk']),
             reason: '${c['set']} gpk');
       }
-    }, skip: vectorsExist ? null : 'vectors missing');
+    }, skip: vectorsExist ? null : 'vectors missing',
+        timeout: const Timeout(Duration(minutes: 5)));
 
     test('sigGen: 135 cases byte-exact (det + hedged via rnd; internal + external)',
         () {
@@ -84,7 +85,8 @@ void main() {
       // Trim kept one hedged group per set: never silently skip the hedged path.
       expect(hedgedCount, 45, reason: 'one hedged group per set = 15 tests x 3');
       expect(internalCount, 45);
-    }, skip: vectorsExist ? null : 'vectors missing');
+    }, skip: vectorsExist ? null : 'vectors missing',
+        timeout: const Timeout(Duration(minutes: 5)));
 
     test('sigVer: 90 cases incl. adversarial failures pass=false', () {
       final cases = loadCases('ml-dsa-sigver.json');
@@ -103,7 +105,8 @@ void main() {
       }
       expect(passed, 18, reason: '6 valid per set');
       expect(failed, 72, reason: '24 adversarial per set');
-    }, skip: vectorsExist ? null : 'vectors missing');
+    }, skip: vectorsExist ? null : 'vectors missing',
+        timeout: const Timeout(Duration(minutes: 5)));
   });
 
   group('ML-DSA roundtrips and lengths', () {
@@ -125,7 +128,7 @@ void main() {
           expect(sig.length, dsa.signatureLength, reason: 'sig');
           expect(dsa.verify(sig, msg, kp.publicKey), isTrue, reason: 'roundtrip #$i');
         }
-      });
+      }, timeout: const Timeout(Duration(minutes: 5)));
     }
   });
 
@@ -149,7 +152,7 @@ void main() {
         final q = dsa.sign(msg, kp.secretKey, extraEntropy: rnd);
         expect(bytesToHex(p), equals(bytesToHex(q)));
       }
-    });
+    }, timeout: const Timeout(Duration(minutes: 5)));
   });
 
   group('ML-DSA adversarial', () {

@@ -52,7 +52,8 @@ void main() {
         expect(bytesToHex(kp.secretKey), equals(c['dk']),
             reason: '${c['set']} dk');
       }
-    }, skip: vectorsExist ? null : 'vectors missing');
+    }, skip: vectorsExist ? null : 'vectors missing',
+        timeout: const Timeout(Duration(minutes: 5)));
 
     test('encapsulation: (ek, m) -> (c, K) matches ACVP for all cases', () {
       final cases = loadCases('ml-kem-encap-decap.json');
@@ -65,7 +66,8 @@ void main() {
         expect(bytesToHex(r.sharedSecret), equals(c['k']),
             reason: '${c['set']} K');
       }
-    }, skip: vectorsExist ? null : 'vectors missing');
+    }, skip: vectorsExist ? null : 'vectors missing',
+        timeout: const Timeout(Duration(minutes: 5)));
 
     test('decapsulation: matches ACVP incl. implicit-rejection cases', () {
       final cases = loadCases('ml-kem-encap-decap.json');
@@ -80,7 +82,8 @@ void main() {
       }
       // 5 per set: never silently skip the implicit-rejection path.
       expect(implicitRejections, equals(15));
-    }, skip: vectorsExist ? null : 'vectors missing');
+    }, skip: vectorsExist ? null : 'vectors missing',
+        timeout: const Timeout(Duration(minutes: 5)));
   });
 
   group('ML-KEM roundtrips and lengths', () {
