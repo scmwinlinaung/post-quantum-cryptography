@@ -130,6 +130,15 @@ workflow re-runs the full suite before releasing anything.
 See [SECURITY.md](../../SECURITY.md) at the repository root for the full
 policy.
 
+## Buy me a coffee ☕
+
+If this package has been helpful to you, please kindly consider supporting its
+development by buying me a coffee — it would truly mean a lot! You can send
+$10 via **Binance Pay** by scanning the QR code below with the Binance app.
+Thank you very much for your kind support! 🙏
+
+![Binance Pay QR — scan with the Binance app to send $10](https://raw.githubusercontent.com/scmwinlinaung/post-quantum-cryptography/main/assets/binance-coffee-qr.jpg)
+
 ## License
 
 MIT.

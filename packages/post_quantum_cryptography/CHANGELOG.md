@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.1
+
+- README: added a "Buy me a coffee" section (Binance Pay QR). No code changes.
+
 ## 0.2.0
 
 - SLH-DSA (FIPS 205, ex-SPHINCS+) — all 12 parameter sets (SHA2/SHAKE ×
