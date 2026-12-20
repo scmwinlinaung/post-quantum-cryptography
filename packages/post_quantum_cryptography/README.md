@@ -123,6 +123,12 @@ suite before any publish.
 See [SECURITY.md](../../SECURITY.md) at the repository root for the full
 policy.
 
+## Playground ☁️
+
+Try every algorithm in the browser — keys, encapsulation, signatures — no
+install needed: **[Post-Quantum Playground](https://scmwinlinaung.github.io/post-quantum-cryptography/)**
+(runs entirely client-side; nothing you generate ever leaves the tab).
+
 ## Buy me a coffee ☕
 
 If this package has been helpful to you, please kindly consider supporting its

@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.2.2
+
+- README: added a "Playground" section linking the in-browser demo
+  (keys, encapsulation, signatures — fully client-side). No code changes.
+
 ## 0.2.1
 
 - README: added a "Buy me a coffee" section (Binance Pay QR). No code changes.
