@@ -24,27 +24,42 @@ if (!existsSync(DART_REGISTRY) || !existsSync(TS_REGISTRY)) {
 }
 
 // Extract AlgorithmInfo rows: expect each registry to define, per algorithm,
-// name, family, fips, and the byte lengths. Rows are single-line records of
-// the shape used in both files, e.g.
-//   dart: AlgorithmInfo(name: 'ml-kem768', family: 'kem', fips: 'FIPS 203', seedLength: 64, publicKeyLength: 1184, ...)
-//   ts:    { name: 'ml-kem768', family: 'kem', fips: 'FIPS 203', seedLength: 64, publicKeyLength: 1184, ... }
+// name, family, fips, and the byte lengths, e.g.
+//   dart: AlgorithmInfo( name: 'ml-kem768', family: 'kem', fips: 'FIPS 203', seedLength: 64, publicKeyLength: 1184, ...)
+//   ts:   { name: 'ml-kem768', family: 'kem', fips: 'FIPS 203', seedLength: 64, publicKeyLength: 1184, ... }
+//
+// Records are parsed as BLOCKS, not lines: dart format wraps long records
+// onto multiple lines, and a line-based parse once read zero dart rows off a
+// perfectly healthy registry — blocking a release with 20 bogus divergences.
+// A block runs from its opener to the first closer; declarations that carry
+// a `;` before the closer (the AlgorithmInfo class body) are skipped, and
+// blocks without a parseable `name:` value are skipped too.
 const FIELD = /(name|family|fips|seedLength|publicKeyLength|secretKeyLength|cipherTextLength|sharedSecretLength|signatureLength)\s*:\s*(?:'([^']*)'|"([^"]*)"|(\d+))/g;
 
-function parseRows(path, linePattern) {
+function extractFields(block) {
+  const row = {};
+  for (const m of block.matchAll(FIELD)) {
+    row[m[1]] = m[4] !== undefined ? parseInt(m[4], 10) : (m[2] ?? m[3]);
+  }
+  return row.name !== undefined ? row : null;
+}
+
+function parseBlocks(path, opener, closer) {
   const rows = {};
-  for (const line of readFileSync(path, 'utf8').split('\n')) {
-    if (!linePattern.test(line)) continue;
-    const row = {};
-    for (const m of line.matchAll(FIELD)) {
-      row[m[1]] = m[4] !== undefined ? parseInt(m[4], 10) : (m[2] ?? m[3]);
-    }
-    if (row.name !== undefined) rows[row.name] = row;
+  const pieces = readFileSync(path, 'utf8').split(opener).slice(1);
+  for (const piece of pieces) {
+    const end = piece.indexOf(closer);
+    if (end === -1) continue;
+    const block = piece.slice(0, end);
+    if (block.includes(';')) continue; // declaration body, not a record
+    const row = extractFields(block);
+    if (row) rows[row.name] = row;
   }
   return rows;
 }
 
-const dartRows = parseRows(DART_REGISTRY, /AlgorithmInfo\(/);
-const tsRows = parseRows(TS_REGISTRY, /name:/);
+const dartRows = parseBlocks(DART_REGISTRY, 'AlgorithmInfo(', ')');
+const tsRows = parseBlocks(TS_REGISTRY, '{', '}');
 
 const problems = [];
 const allNames = [...new Set([...Object.keys(dartRows), ...Object.keys(tsRows)])].sort();
