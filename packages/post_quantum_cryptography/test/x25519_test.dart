@@ -13,8 +13,7 @@ import 'package:post_quantum_cryptography/post_quantum_cryptography.dart';
 import 'package:test/test.dart';
 
 final vectorsDir = Directory('../../vectors/acvp');
-final vectorsExist =
-    File('${vectorsDir.path}/x25519.json').existsSync();
+final vectorsExist = File('${vectorsDir.path}/x25519.json').existsSync();
 
 List<Map<String, dynamic>> loadCases() {
   final body = File('${vectorsDir.path}/x25519.json').readAsStringSync();
@@ -36,7 +35,10 @@ void main() {
     test('vector file exists', () {
       expect(vectorsExist, true,
           reason: 'run scripts/fetch-vectors.mjs at the repo root');
-    }, skip: vectorsExist ? null : 'vectors missing: run scripts/fetch-vectors.mjs');
+    },
+        skip: vectorsExist
+            ? null
+            : 'vectors missing: run scripts/fetch-vectors.mjs');
 
     test('all XECDH Curve25519 cases: valid agreements match', () {
       final cases = loadCases();
@@ -48,12 +50,16 @@ void main() {
         expect(bytesToHex(shared), equals(c['z']),
             reason: 'priv ${c['priv'].toString().substring(0, 8)}..');
         // keygen from the same private value yields a consistent public key.
-        expect(bytesToHex(X25519.keygen(hexToBytes(c['priv'] as String)).publicKey),
-            equals(bytesToHex(X25519.getPublicKey(hexToBytes(c['priv'] as String)))));
+        expect(
+            bytesToHex(
+                X25519.keygen(hexToBytes(c['priv'] as String)).publicKey),
+            equals(bytesToHex(
+                X25519.getPublicKey(hexToBytes(c['priv'] as String)))));
       }
     }, skip: vectorsExist ? null : 'vectors missing');
 
-    test('low-order peer points throw instead of returning all-zero secrets', () {
+    test('low-order peer points throw instead of returning all-zero secrets',
+        () {
       final kp = X25519.keygen();
       // The five known low-order u-coordinates (libsodium blocklist), in both
       // canonical and non-canonical encodings where they collapse.
@@ -70,7 +76,8 @@ void main() {
       for (final u in lowOrder) {
         final bytes = numberToBytesLE(u, 32);
         expect(() => X25519.getSharedSecret(kp.secretKey, bytes),
-            throwsArgumentError, reason: 'u=$u');
+            throwsArgumentError,
+            reason: 'u=$u');
       }
     });
   });

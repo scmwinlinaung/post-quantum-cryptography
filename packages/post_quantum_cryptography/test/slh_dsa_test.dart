@@ -85,32 +85,47 @@ void main() {
         expect(bytesToHex(kp.secretKey), c['sk'], reason: '${c['set']} sk');
         expect(bytesToHex(kp.publicKey), c['pk'], reason: '${c['set']} pk');
         // pk re-derivation from sk must reproduce the vector's pk.
-        expect(bytesToHex(inst.getPublicKey(kp.secretKey)), c['pk'], reason: '${c['set']} gpk');
+        expect(bytesToHex(inst.getPublicKey(kp.secretKey)), c['pk'],
+            reason: '${c['set']} gpk');
       }
-    }, skip: vectorsExist ? null : 'vectors missing: run scripts/fetch-vectors.mjs');
+    },
+        skip: vectorsExist
+            ? null
+            : 'vectors missing: run scripts/fetch-vectors.mjs');
 
     for (final entry in slhSet.entries) {
       final set = entry.key;
       final inst = entry.value;
-      test('sigGen $set: byte-exact (det + hedged via rnd; internal + external)', () {
-        final own = loadCases('slh-dsa-siggen.json').where((c) => c['set'] == set).toList();
+      test(
+          'sigGen $set: byte-exact (det + hedged via rnd; internal + external)',
+          () {
+        final own = loadCases('slh-dsa-siggen.json')
+            .where((c) => c['set'] == set)
+            .toList();
         expect(own.length, 7, reason: 'trim kept 7 cases per set');
         var hedged = 0;
         var internal = 0;
         for (final c in own) {
           final sk = hexToBytes(c['sk'] as String);
           final msg = hexToBytes(c['msg'] as String);
-          final entropy = c['det'] as bool ? false : hexToBytes(c['rnd'] as String);
+          final entropy =
+              c['det'] as bool ? false : hexToBytes(c['rnd'] as String);
           final sig = c['raw'] as bool
               ? inst.signInternal(msg, sk, extraEntropy: entropy)
-              : inst.sign(msg, sk, context: hexToBytes(c['ctx'] as String), extraEntropy: entropy);
-          expect(bytesToHex(sig), c['sig'], reason: '${c['set']} det=${c['det']} raw=${c['raw']}');
+              : inst.sign(msg, sk,
+                  context: hexToBytes(c['ctx'] as String),
+                  extraEntropy: entropy);
+          expect(bytesToHex(sig), c['sig'],
+              reason: '${c['set']} det=${c['det']} raw=${c['raw']}');
           if (c['raw'] as bool) internal++;
           if (!(c['det'] as bool)) hedged++;
         }
         expect(internal, 5, reason: 'internal-interface cases per set');
         expect(hedged, 2, reason: 'hedged cases per set');
-      }, timeout: set.endsWith('s') ? const Timeout(Duration(hours: 1)) : const Timeout(Duration(minutes: 10)),
+      },
+          timeout: set.endsWith('s')
+              ? const Timeout(Duration(hours: 1))
+              : const Timeout(Duration(minutes: 10)),
           skip: vectorsExist ? null : 'vectors missing');
     }
 
@@ -118,20 +133,26 @@ void main() {
       final set = entry.key;
       final inst = entry.value;
       test('sigVer $set: adversarial failures agree with ACVP', () {
-        final own = loadCases('slh-dsa-sigver.json').where((c) => c['set'] == set).toList();
+        final own = loadCases('slh-dsa-sigver.json')
+            .where((c) => c['set'] == set)
+            .toList();
         expect(own.length, 5, reason: 'trim kept 5 cases per set');
         var valid = 0;
         for (final c in own) {
           final got = c['raw'] as bool
-              ? inst.verifyInternal(hexToBytes(c['sig'] as String), hexToBytes(c['msg'] as String),
-                  hexToBytes(c['pk'] as String))
-              : inst.verify(hexToBytes(c['sig'] as String), hexToBytes(c['msg'] as String),
-                  hexToBytes(c['pk'] as String), context: hexToBytes(c['ctx'] as String));
+              ? inst.verifyInternal(hexToBytes(c['sig'] as String),
+                  hexToBytes(c['msg'] as String), hexToBytes(c['pk'] as String))
+              : inst.verify(hexToBytes(c['sig'] as String),
+                  hexToBytes(c['msg'] as String), hexToBytes(c['pk'] as String),
+                  context: hexToBytes(c['ctx'] as String));
           expect(got, c['pass'], reason: '${c['set']} ${c['reason'] ?? ''}');
           if (c['pass'] as bool) valid++;
         }
         expect(valid, 2, reason: 'trim keeps 2 valid + 3 adversarial per set');
-      }, timeout: set.endsWith('s') ? const Timeout(Duration(hours: 1)) : const Timeout(Duration(minutes: 10)),
+      },
+          timeout: set.endsWith('s')
+              ? const Timeout(Duration(hours: 1))
+              : const Timeout(Duration(minutes: 10)),
           skip: vectorsExist ? null : 'vectors missing');
     }
   });
@@ -143,7 +164,8 @@ void main() {
       final rounds = set.endsWith('s') ? 1 : 2;
       test('$set: sign -> verify x$rounds, wrong key/context rejected', () {
         final info = algorithms.firstWhere((a) => a.name == registryNames[set]);
-        expect(info.implemented, true, reason: '$set must be flipped to implemented before shipping');
+        expect(info.implemented, true,
+            reason: '$set must be flipped to implemented before shipping');
         for (var i = 0; i < rounds; i++) {
           final kp = inst.keygen();
           expect(kp.publicKey.length, info.publicKeyLength);
@@ -153,7 +175,10 @@ void main() {
           expect(sig.length, info.signatureLength);
           expect(inst.verify(sig, msg, kp.publicKey), true);
           expect(inst.verify(sig, randomBytes(40), kp.publicKey), false);
-          expect(inst.verify(sig, msg, kp.publicKey, context: Uint8List.fromList([1, 2, 3])), false);
+          expect(
+              inst.verify(sig, msg, kp.publicKey,
+                  context: Uint8List.fromList([1, 2, 3])),
+              false);
           // tampered signature byte
           final bad = Uint8List.fromList(sig);
           bad[sig.length >> 1] ^= 1;
@@ -162,7 +187,10 @@ void main() {
           final other = inst.keygen();
           expect(inst.verify(sig, msg, other.publicKey), false);
         }
-      }, timeout: set.endsWith('s') ? const Timeout(Duration(hours: 1)) : const Timeout(Duration(minutes: 10)));
+      },
+          timeout: set.endsWith('s')
+              ? const Timeout(Duration(hours: 1))
+              : const Timeout(Duration(minutes: 10)));
     }
   });
 
@@ -174,21 +202,25 @@ void main() {
 
     test('wrong-length signatures return false, never throw', () {
       expect(inst.verify(sig.sublist(1), msg, kp.publicKey), false);
-      expect(inst.verify(sig.sublist(0, sig.length - 1), msg, kp.publicKey), false);
+      expect(inst.verify(sig.sublist(0, sig.length - 1), msg, kp.publicKey),
+          false);
       expect(inst.verify(Uint8List(0), msg, kp.publicKey), false);
       expect(inst.verify(Uint8List(sig.length + 1), msg, kp.publicKey), false);
     });
 
     test('context > 255 bytes rejected', () {
-      expect(() => inst.sign(msg, kp.secretKey, context: Uint8List(256)), throwsRangeError);
-      expect(() => inst.verify(sig, msg, kp.publicKey, context: Uint8List(256)), throwsRangeError);
+      expect(() => inst.sign(msg, kp.secretKey, context: Uint8List(256)),
+          throwsRangeError);
+      expect(() => inst.verify(sig, msg, kp.publicKey, context: Uint8List(256)),
+          throwsRangeError);
     });
 
     test('malformed inputs throw descriptive errors', () {
       expect(() => inst.keygen(Uint8List(47)), throwsArgumentError);
       expect(() => inst.sign(msg, Uint8List(63)), throwsArgumentError);
       expect(() => inst.verify(sig, msg, Uint8List(31)), throwsArgumentError);
-      expect(() => inst.sign(msg, kp.secretKey, extraEntropy: Uint8List(3)), throwsArgumentError);
+      expect(() => inst.sign(msg, kp.secretKey, extraEntropy: Uint8List(3)),
+          throwsArgumentError);
     });
   });
 
@@ -196,7 +228,9 @@ void main() {
     // One f-variant per hash family: deterministic (extraEntropy:false =>
     // opt_rand = PK.seed), fixed-entropy, and hedged-default behavior.
     for (final set in ['SLH-DSA-SHA2-128f', 'SLH-DSA-SHAKE-128f']) {
-      test('$set: false -> identical, fixed -> identical, hedged -> unique yet valid', () {
+      test(
+          '$set: false -> identical, fixed -> identical, hedged -> unique yet valid',
+          () {
         final inst = slhSet[set]!;
         final kp = inst.keygen();
         final msg = Uint8List(64)..fillRange(0, 64, 0x5a);

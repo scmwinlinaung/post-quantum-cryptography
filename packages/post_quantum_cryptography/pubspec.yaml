@@ -2,8 +2,8 @@ name: post_quantum_cryptography
 description: >-
   Pure-Dart post-quantum cryptography: ML-KEM (FIPS 203), ML-DSA (FIPS 204),
   SLH-DSA (FIPS 205), X-Wing hybrid KEM, X25519, SHA-3/SHAKE, SHA-2/HMAC.
-  Zero dependencies, works in Flutter and the Dart VM.
-version: 0.2.3
+  Zero dependencies.
+version: 0.2.4
 homepage: https://scmwinlinaung.github.io/post-quantum-cryptography/
 repository: https://github.com/scmwinlinaung/post-quantum-cryptography/tree/main/packages/post_quantum_cryptography
 issue_tracker: https://github.com/scmwinlinaung/post-quantum-cryptography/issues

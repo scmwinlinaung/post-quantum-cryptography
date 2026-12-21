@@ -39,6 +39,7 @@ class HybridKem {
   static const int secretKeyLength = 32; // root seed
   static const int cipherTextLength = 1088 + 32; // ct_mlkem || ct_x25519
   static const int sharedSecretLength = 32;
+
   /// Encapsulation randomness: 32 B ML-KEM coins || 32 B X25519 ephemeral seed.
   static const int randomnessLength = 64;
 
@@ -52,8 +53,8 @@ class HybridKem {
     return shake256([rootSeed], 64 + 32);
   }
 
-  ({Uint8List publicKey, List<Uint8List> childSecrets})
-      _expandDecapsulationKey(Uint8List rootSeed) {
+  ({Uint8List publicKey, List<Uint8List> childSecrets}) _expandDecapsulationKey(
+      Uint8List rootSeed) {
     final expanded = _expandSeed(rootSeed);
     final mlSeed = Uint8List.sublistView(expanded, 0, 64);
     final xSeed = Uint8List.sublistView(expanded, 64, 96);

@@ -14,21 +14,59 @@ const int _stateBytes = _stateLanes * _laneBytes; // 200
 
 /// Round constants for Keccak-f[1600].
 const List<int> _roundConstants = [
-  0x0000000000000001, 0x0000000000008082, 0x800000000000808a, 0x8000000080008000,
-  0x000000000000808b, 0x0000000080000001, 0x8000000080008081, 0x8000000000008009,
-  0x000000000000008a, 0x0000000000000088, 0x0000000080008009, 0x000000008000000a,
-  0x000000008000808b, 0x800000000000008b, 0x8000000000008089, 0x8000000000008003,
-  0x8000000000008002, 0x8000000000000080, 0x000000000000800a, 0x800000008000000a,
-  0x8000000080008081, 0x8000000000008080, 0x0000000080000001, 0x8000000080008008,
+  0x0000000000000001,
+  0x0000000000008082,
+  0x800000000000808a,
+  0x8000000080008000,
+  0x000000000000808b,
+  0x0000000080000001,
+  0x8000000080008081,
+  0x8000000000008009,
+  0x000000000000008a,
+  0x0000000000000088,
+  0x0000000080008009,
+  0x000000008000000a,
+  0x000000008000808b,
+  0x800000000000008b,
+  0x8000000000008089,
+  0x8000000000008003,
+  0x8000000000008002,
+  0x8000000000000080,
+  0x000000000000800a,
+  0x800000008000000a,
+  0x8000000080008081,
+  0x8000000000008080,
+  0x0000000080000001,
+  0x8000000080008008,
 ];
 
 /// Rho rotation offsets, flat-indexed (index = x + 5*y).
 const List<int> _rhoOffsets = [
-  0, 1, 62, 28, 27,
-  36, 44, 6, 55, 20,
-  3, 10, 43, 25, 39,
-  41, 45, 15, 21, 8,
-  18, 2, 61, 56, 14,
+  0,
+  1,
+  62,
+  28,
+  27,
+  36,
+  44,
+  6,
+  55,
+  20,
+  3,
+  10,
+  43,
+  25,
+  39,
+  41,
+  45,
+  15,
+  21,
+  8,
+  18,
+  2,
+  61,
+  56,
+  14,
 ];
 
 final int _mask64 = 0xffffffffffffffff;
@@ -45,7 +83,11 @@ void keccakF1600(Uint64List state) {
   for (int round = 0; round < 24; round++) {
     // theta
     for (int x = 0; x < 5; x++) {
-      c[x] = state[x] ^ state[x + 5] ^ state[x + 10] ^ state[x + 15] ^ state[x + 20];
+      c[x] = state[x] ^
+          state[x + 5] ^
+          state[x + 10] ^
+          state[x + 15] ^
+          state[x + 20];
     }
     for (int x = 0; x < 5; x++) {
       final prev = c[(x + 4) % 5];
@@ -85,7 +127,8 @@ void keccakF1600(Uint64List state) {
 /// Convert little-endian bytes into lanes, XOR them into the state, and run
 /// the permutation. `n` must be a multiple of 8 and <= 200.
 void _absorbBlock(Uint64List state, Uint8List bytes, int start, int laneCount) {
-  final view = ByteData.sublistView(bytes, start, start + laneCount * _laneBytes);
+  final view =
+      ByteData.sublistView(bytes, start, start + laneCount * _laneBytes);
   for (int i = 0; i < laneCount; i++) {
     state[i] ^= view.getUint64(i * _laneBytes, Endian.little);
   }
@@ -126,6 +169,7 @@ class KeccakSponge {
 
   final int _rate;
   final int _domain;
+
   /// Significant bits of [_domain] (3 for SHA-3's 0x06, 5 for SHAKE's 0x1f);
   /// drives partial-byte padding placement.
   late final int _domainBits = _computeDomainBits(_domain);

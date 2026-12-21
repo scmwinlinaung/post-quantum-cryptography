@@ -46,7 +46,8 @@ void main(List<String> args) {
     return;
   }
   final mode = args[0];
-  final input = jsonDecode(File(args[1]).readAsStringSync()) as Map<String, dynamic>;
+  final input =
+      jsonDecode(File(args[1]).readAsStringSync()) as Map<String, dynamic>;
   final cases = (input['cases'] as List).cast<Map<String, dynamic>>();
 
   final results = <Map<String, dynamic>>[];
@@ -55,13 +56,14 @@ void main(List<String> args) {
   }
 
   if (mode == 'compute') {
-    File(args[2])
-        .writeAsStringSync(const JsonEncoder.withIndent('  ').convert({'results': results}));
+    File(args[2]).writeAsStringSync(
+        const JsonEncoder.withIndent('  ').convert({'results': results}));
     stdout.writeln('dart: computed ${results.length} cases');
     return;
   }
   // verify
-  final jsResults = jsonDecode(File(args[2]).readAsStringSync()) as Map<String, dynamic>;
+  final jsResults =
+      jsonDecode(File(args[2]).readAsStringSync()) as Map<String, dynamic>;
   final jsByName = {
     for (final r in (jsResults['results'] as List).cast<Map<String, dynamic>>())
       r['name'] as String: r['out'] as Map<String, dynamic>,
@@ -77,7 +79,8 @@ void main(List<String> args) {
     final out = r['out'] as Map<String, dynamic>;
     for (final field in out.keys) {
       if (js[field] != out[field]) {
-        stderr.writeln('MISMATCH ${r['name']}.$field:\n  dart: ${out[field]}\n  js:   ${js[field]}');
+        stderr.writeln(
+            'MISMATCH ${r['name']}.$field:\n  dart: ${out[field]}\n  js:   ${js[field]}');
         mismatches++;
       }
     }
@@ -90,7 +93,8 @@ void main(List<String> args) {
   }
 }
 
-Uint8List _hex(Map<String, dynamic> c, String field) => hexToBytes(c[field] as String);
+Uint8List _hex(Map<String, dynamic> c, String field) =>
+    hexToBytes(c[field] as String);
 
 Map<String, String> _compute(Map<String, dynamic> c) {
   final algo = c['algo'] as String;
@@ -110,9 +114,13 @@ Map<String, String> _compute(Map<String, dynamic> c) {
     case 'sha512':
       return {'digest': bytesToHex(_sha2Stream(Sha512(), _chunks(c)))};
     case 'hmac-sha256':
-      return {'digest': bytesToHex(hmac(sha256Hash, _hex(c, 'key'), _chunks(c)))};
+      return {
+        'digest': bytesToHex(hmac(sha256Hash, _hex(c, 'key'), _chunks(c)))
+      };
     case 'hmac-sha512':
-      return {'digest': bytesToHex(hmac(sha512Hash, _hex(c, 'key'), _chunks(c)))};
+      return {
+        'digest': bytesToHex(hmac(sha512Hash, _hex(c, 'key'), _chunks(c)))
+      };
     case 'ml-kem512-keygen':
       return _kemOp(mlKem512, c);
     case 'ml-kem768-keygen':
@@ -129,8 +137,7 @@ Map<String, String> _compute(Map<String, dynamic> c) {
       return {'pk': bytesToHex(X25519.getPublicKey(_hex(c, 'sk')))};
     case 'x25519-dh':
       return {
-        'ss': bytesToHex(
-            X25519.getSharedSecret(_hex(c, 'sk'), _hex(c, 'pk'))),
+        'ss': bytesToHex(X25519.getSharedSecret(_hex(c, 'sk'), _hex(c, 'pk'))),
       };
     case 'ml-dsa44-keygen':
       return _dsaOp(mlDsa44, c);
@@ -220,7 +227,8 @@ Map<String, String> _slhOp(SlhDsa slh, Map<String, dynamic> c) {
   final ctx = _hex(c, 'ctx');
   final msg = _hex(c, 'msg');
   final rnd = _hex(c, 'rnd');
-  final sigHedged = slh.sign(msg, kp.secretKey, context: ctx, extraEntropy: rnd);
+  final sigHedged =
+      slh.sign(msg, kp.secretKey, context: ctx, extraEntropy: rnd);
   final sig = slh.sign(msg, kp.secretKey, context: ctx, extraEntropy: false);
   final ok = slh.verify(sig, msg, kp.publicKey, context: ctx);
   // A flipped signature bit must verify false on both platforms.
@@ -240,7 +248,8 @@ Map<String, String> _slhOp(SlhDsa slh, Map<String, dynamic> c) {
   return out;
 }
 
-Map<String, String> _xwingOp(Map<String, dynamic> c) {  final kp = mlKem768X25519.keygen(_hex(c, 'seed'));
+Map<String, String> _xwingOp(Map<String, dynamic> c) {
+  final kp = mlKem768X25519.keygen(_hex(c, 'seed'));
   final xw = mlKem768X25519;
   final r = xw.encapsulate(kp.publicKey, _hex(c, 'randomness'));
   final decap = xw.decapsulate(r.cipherText, kp.secretKey);

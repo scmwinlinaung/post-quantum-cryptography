@@ -16,8 +16,10 @@ import 'keccak.dart';
 /// xof.squeezeInto(out2);
 /// ```
 class ShakeXof {
-  ShakeXof.shake128() : _sponge = KeccakSponge(rateBytes: 168, domainByte: 0x1f);
-  ShakeXof.shake256() : _sponge = KeccakSponge(rateBytes: 136, domainByte: 0x1f);
+  ShakeXof.shake128()
+      : _sponge = KeccakSponge(rateBytes: 168, domainByte: 0x1f);
+  ShakeXof.shake256()
+      : _sponge = KeccakSponge(rateBytes: 136, domainByte: 0x1f);
 
   final KeccakSponge _sponge;
 

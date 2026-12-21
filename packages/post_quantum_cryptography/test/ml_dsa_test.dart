@@ -49,22 +49,29 @@ void main() {
     test('vector files exist', () {
       expect(vectorsExist, true,
           reason: 'run scripts/fetch-vectors.mjs at the repo root');
-    }, skip: vectorsExist ? null : 'vectors missing: run scripts/fetch-vectors.mjs');
+    },
+        skip: vectorsExist
+            ? null
+            : 'vectors missing: run scripts/fetch-vectors.mjs');
 
     test('keyGen: seed -> (pk, sk) matches ACVP for all 75 cases', () {
       final cases = loadCases('ml-dsa-keygen.json');
       for (final c in cases) {
         final dsa = dsaSet[c['set'] as String]!;
         final kp = dsa.keygen(hexToBytes(c['seed'] as String));
-        expect(bytesToHex(kp.publicKey), equals(c['pk']), reason: '${c['set']} pk');
-        expect(bytesToHex(kp.secretKey), equals(c['sk']), reason: '${c['set']} sk');
+        expect(bytesToHex(kp.publicKey), equals(c['pk']),
+            reason: '${c['set']} pk');
+        expect(bytesToHex(kp.secretKey), equals(c['sk']),
+            reason: '${c['set']} sk');
         expect(bytesToHex(dsa.getPublicKey(kp.secretKey)), equals(c['pk']),
             reason: '${c['set']} gpk');
       }
-    }, skip: vectorsExist ? null : 'vectors missing',
+    },
+        skip: vectorsExist ? null : 'vectors missing',
         timeout: const Timeout(Duration(minutes: 5)));
 
-    test('sigGen: 135 cases byte-exact (det + hedged via rnd; internal + external)',
+    test(
+        'sigGen: 135 cases byte-exact (det + hedged via rnd; internal + external)',
         () {
       final cases = loadCases('ml-dsa-siggen.json');
       var internalCount = 0;
@@ -74,7 +81,8 @@ void main() {
         final sk = hexToBytes(c['sk'] as String);
         final rnd = entropyOf(c);
         final sig = (c['raw'] as bool)
-            ? dsa.signInternal(hexToBytes(c['msg'] as String), sk, extraEntropy: rnd)
+            ? dsa.signInternal(hexToBytes(c['msg'] as String), sk,
+                extraEntropy: rnd)
             : dsa.sign(hexToBytes(c['msg'] as String), sk,
                 extraEntropy: rnd, context: hexToBytes(c['ctx'] as String));
         expect(bytesToHex(sig), equals(c['sig']),
@@ -83,9 +91,11 @@ void main() {
         if (!(c['det'] as bool)) hedgedCount++;
       }
       // Trim kept one hedged group per set: never silently skip the hedged path.
-      expect(hedgedCount, 45, reason: 'one hedged group per set = 15 tests x 3');
+      expect(hedgedCount, 45,
+          reason: 'one hedged group per set = 15 tests x 3');
       expect(internalCount, 45);
-    }, skip: vectorsExist ? null : 'vectors missing',
+    },
+        skip: vectorsExist ? null : 'vectors missing',
         timeout: const Timeout(Duration(minutes: 5)));
 
     test('sigVer: 90 cases incl. adversarial failures pass=false', () {
@@ -105,7 +115,8 @@ void main() {
       }
       expect(passed, 18, reason: '6 valid per set');
       expect(failed, 72, reason: '24 adversarial per set');
-    }, skip: vectorsExist ? null : 'vectors missing',
+    },
+        skip: vectorsExist ? null : 'vectors missing',
         timeout: const Timeout(Duration(minutes: 5)));
   });
 
@@ -113,12 +124,15 @@ void main() {
     for (final entry in dsaSet.entries) {
       final setName = entry.key;
       final dsa = entry.value;
-      final row = algorithms.firstWhere((a) => a.name == registryNames[setName]);
-      test('$setName: 25 roundtrips, lengths match registry (pk=${row.publicKeyLength})',
+      final row =
+          algorithms.firstWhere((a) => a.name == registryNames[setName]);
+      test(
+          '$setName: 25 roundtrips, lengths match registry (pk=${row.publicKeyLength})',
           () {
         expect(dsa.publicKeyLength, row.publicKeyLength, reason: 'registry pk');
         expect(dsa.secretKeyLength, row.secretKeyLength, reason: 'registry sk');
-        expect(dsa.signatureLength, row.signatureLength, reason: 'registry sig');
+        expect(dsa.signatureLength, row.signatureLength,
+            reason: 'registry sig');
         for (var i = 0; i < 25; i++) {
           final kp = dsa.keygen();
           expect(kp.publicKey.length, dsa.publicKeyLength, reason: 'pk');
@@ -126,14 +140,16 @@ void main() {
           final msg = randomBytes(1 + (i % 512));
           final sig = dsa.sign(msg, kp.secretKey);
           expect(sig.length, dsa.signatureLength, reason: 'sig');
-          expect(dsa.verify(sig, msg, kp.publicKey), isTrue, reason: 'roundtrip #$i');
+          expect(dsa.verify(sig, msg, kp.publicKey), isTrue,
+              reason: 'roundtrip #$i');
         }
       }, timeout: const Timeout(Duration(minutes: 5)));
     }
   });
 
   group('ML-DSA determinism', () {
-    test('extraEntropy:false -> identical sigs; hedged default -> differs but verifies',
+    test(
+        'extraEntropy:false -> identical sigs; hedged default -> differs but verifies',
         () {
       for (final dsa in dsaSet.values) {
         final kp = dsa.keygen(randomBytes(32));
@@ -143,7 +159,8 @@ void main() {
         expect(bytesToHex(a), equals(bytesToHex(b)), reason: 'deterministic');
         final x = dsa.sign(msg, kp.secretKey); // hedged
         final y = dsa.sign(msg, kp.secretKey);
-        expect(bytesToHex(x), isNot(equals(bytesToHex(y))), reason: 'hedged differs');
+        expect(bytesToHex(x), isNot(equals(bytesToHex(y))),
+            reason: 'hedged differs');
         expect(dsa.verify(x, msg, kp.publicKey), isTrue);
         expect(dsa.verify(y, msg, kp.publicKey), isTrue);
         // Fixed extra entropy: identical across calls.
@@ -165,7 +182,8 @@ void main() {
       for (final pos in [0, 1, 100, dsa.signatureLength - 1]) {
         final bad = Uint8List.fromList(sig);
         bad[pos] = bad[pos] ^ 0x01;
-        expect(dsa.verify(bad, msg, kp.publicKey), isFalse, reason: 'flip@$pos');
+        expect(dsa.verify(bad, msg, kp.publicKey), isFalse,
+            reason: 'flip@$pos');
       }
     });
 
@@ -180,7 +198,8 @@ void main() {
       expect(dsa.verify(sig, badMsg, kp.publicKey, context: ctx), isFalse);
       final badCtx = Uint8List.fromList([1, 2, 4]);
       expect(dsa.verify(sig, msg, kp.publicKey, context: badCtx), isFalse);
-      expect(dsa.verify(sig, msg, kp.publicKey), isFalse, reason: 'context omission');
+      expect(dsa.verify(sig, msg, kp.publicKey), isFalse,
+          reason: 'context omission');
       final badPk = Uint8List.fromList(kp.publicKey);
       badPk[100] = badPk[100] ^ 0x01;
       expect(dsa.verify(sig, msg, badPk, context: ctx), isFalse);
@@ -190,8 +209,8 @@ void main() {
       final kp = dsa.keygen();
       final msg = randomBytes(32);
       final sig = dsa.sign(msg, kp.secretKey);
-      expect(
-          dsa.verify(sig.sublist(0, sig.length - 1), msg, kp.publicKey), isFalse);
+      expect(dsa.verify(sig.sublist(0, sig.length - 1), msg, kp.publicKey),
+          isFalse);
       expect(dsa.verify(Uint8List(0), msg, kp.publicKey), isFalse);
       // malformed KEY lengths throw; malformed sigs return false
       expect(
@@ -210,9 +229,13 @@ void main() {
       final kp = dsa.keygen();
       expect(() => dsa.keygen(Uint8List(31)), throwsArgumentError);
       expect(() => dsa.keygen(Uint8List(33)), throwsArgumentError);
-      expect(() => dsa.sign(Uint8List(1), kp.secretKey, context: Uint8List(256)),
-          throwsA(isA<RangeError>().having((e) => e.message, 'message', contains('context'))));
-      expect(() => dsa.sign(Uint8List(1), kp.secretKey, extraEntropy: Uint8List(31)),
+      expect(
+          () => dsa.sign(Uint8List(1), kp.secretKey, context: Uint8List(256)),
+          throwsA(isA<RangeError>()
+              .having((e) => e.message, 'message', contains('context'))));
+      expect(
+          () =>
+              dsa.sign(Uint8List(1), kp.secretKey, extraEntropy: Uint8List(31)),
           throwsArgumentError);
       expect(() => dsa.sign(Uint8List(1), kp.secretKey, extraEntropy: true),
           throwsArgumentError);

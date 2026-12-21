@@ -22,7 +22,8 @@ final vectorsExist =
 final kem = mlKem768X25519;
 
 List<Map<String, dynamic>> loadCases() {
-  final body = File('${vectorsDir.path}/mlkem768-x25519.json').readAsStringSync();
+  final body =
+      File('${vectorsDir.path}/mlkem768-x25519.json').readAsStringSync();
   return (jsonDecode(body) as List).cast<Map<String, dynamic>>();
 }
 
@@ -31,7 +32,10 @@ void main() {
     test('vector file exists', () {
       expect(vectorsExist, true,
           reason: 'run scripts/fetch-vectors.mjs at the repo root');
-    }, skip: vectorsExist ? null : 'vectors missing: run scripts/fetch-vectors.mjs');
+    },
+        skip: vectorsExist
+            ? null
+            : 'vectors missing: run scripts/fetch-vectors.mjs');
 
     test('noble MLKEM768X25519 vectors (10 cases) pass end-to-end', () {
       final cases = loadCases();
@@ -100,7 +104,8 @@ void main() {
       expect(() => ss = kem.decapsulate(bad, kp.secretKey), returnsNormally,
           reason: 'ml-kem half never throws');
       final ss2 = kem.decapsulate(bad, kp.secretKey);
-      expect(bytesToHex(ss), equals(bytesToHex(ss2))); // deterministic rejection
+      expect(
+          bytesToHex(ss), equals(bytesToHex(ss2))); // deterministic rejection
       expect(bytesToHex(ss), isNot(equals(bytesToHex(r.sharedSecret))));
     });
 
@@ -117,8 +122,7 @@ void main() {
           throwsArgumentError);
       expect(() => kem.keygen(Uint8List(31)), throwsArgumentError);
       expect(
-          () => kem.encapsulate(
-              Uint8List.sublistView(kp.publicKey, 0, 1215)),
+          () => kem.encapsulate(Uint8List.sublistView(kp.publicKey, 0, 1215)),
           throwsArgumentError);
       expect(() => kem.encapsulate(kp.publicKey, Uint8List(63)),
           throwsArgumentError);

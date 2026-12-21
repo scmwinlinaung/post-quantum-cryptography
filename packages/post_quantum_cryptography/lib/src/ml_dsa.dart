@@ -44,20 +44,28 @@ class MlDsaParams {
   });
 
   final String name;
+
   /// Matrix row count.
   final int k;
+
   /// Matrix column count.
   final int l;
+
   /// Bound for the `y` mask sampling range.
   final int gamma1;
+
   /// Bound for decomposition and hints.
   final int gamma2;
+
   /// Challenge Hamming weight.
   final int tau;
+
   /// Secret noise bound.
   final int eta;
+
   /// Maximum number of hint bits in a signature.
   final int omega;
+
   /// Commitment-hash byte length (2λ/8).
   final int cTildeBytes;
 }
@@ -98,15 +106,20 @@ class MlDsa {
     _w1Bits = p.gamma2 == _gamma2_1 ? 6 : 4;
     _etaBits = p.eta == 2 ? 3 : 4;
     publicKeyLength = 32 + 10 * (_n ~/ 8) * p.k;
-    secretKeyLength =
-        32 + 32 + _trBytes + (_etaBits * (_n ~/ 8)) * (p.l + p.k) + 13 * (_n ~/ 8) * p.k;
-    signatureLength = p.cTildeBytes + (_zBits * (_n ~/ 8)) * p.l + p.omega + p.k;
+    secretKeyLength = 32 +
+        32 +
+        _trBytes +
+        (_etaBits * (_n ~/ 8)) * (p.l + p.k) +
+        13 * (_n ~/ 8) * p.k;
+    signatureLength =
+        p.cTildeBytes + (_zBits * (_n ~/ 8)) * p.l + p.omega + p.k;
     seedLength = 32;
     signRandLength = 32;
   }
 
   final MlDsaParams p;
   final Crystals _cr;
+
   /// BETA = TAU * ETA: offset in the rejection-sampling bounds.
   final int beta;
   final int securityLevel;
@@ -150,10 +163,13 @@ class MlDsa {
   /// call site (not a literal Algorithm 39 replacement for arbitrary
   /// (z, r) pairs) — required so the ACVP vectors pass.
   bool _makeHint(int z, int r) {
-    return !(z <= p.gamma2 || z > _q - p.gamma2 || (z == _q - p.gamma2 && r == 0));
+    return !(z <= p.gamma2 ||
+        z > _q - p.gamma2 ||
+        (z == _q - p.gamma2 && r == 0));
   }
 
-  int get _hintM => (_q - 1) ~/ (2 * p.gamma2); // 44 for ML-DSA-44, 16 for 65/87
+  int get _hintM =>
+      (_q - 1) ~/ (2 * p.gamma2); // 44 for ML-DSA-44, 16 for 65/87
 
   /// UseHint: high bits of r adjusted per hint bit h.
   int _useHint(int h, int r) {
@@ -175,7 +191,8 @@ class MlDsa {
 
   /// FIPS 204 SimpleBitPack / BitPack coefficient maps wrapped around the
   /// shared d-bit packer; `verify` rejects malformed key material.
-  PolyCoder _polyCoder(int d, {int Function(int)? compress, int Function(int)? verify}) {
+  PolyCoder _polyCoder(int d,
+      {int Function(int)? compress, int Function(int)? verify}) {
     final enc = compress ?? (i) => i;
     final ver = verify ?? (i) => i;
     return _cr.bitsCoder(
@@ -198,9 +215,11 @@ class MlDsa {
         },
       );
 
-  PolyCoder get _t0Coder => _polyCoder(13, compress: (i) => (1 << (_d - 1)) - i);
+  PolyCoder get _t0Coder =>
+      _polyCoder(13, compress: (i) => (1 << (_d - 1)) - i);
   PolyCoder get _t1Coder => _polyCoder(10);
-  PolyCoder get _zCoder => _polyCoder(_zBits, compress: (i) => _cr.smod(p.gamma1 - i, _q));
+  PolyCoder get _zCoder =>
+      _polyCoder(_zBits, compress: (i) => _cr.smod(p.gamma1 - i, _q));
   PolyCoder get _w1Coder => _polyCoder(_w1Bits);
 
   // ---- sampling -------------------------------------------------------------
@@ -357,14 +376,16 @@ class MlDsa {
     out.setRange(0, 32, rho);
     final c = _t1Coder;
     for (int i = 0; i < p.k; i++) {
-      out.setRange(32 + i * c.bytesLen, 32 + (i + 1) * c.bytesLen, c.encode(t1[i]));
+      out.setRange(
+          32 + i * c.bytesLen, 32 + (i + 1) * c.bytesLen, c.encode(t1[i]));
     }
     return out;
   }
 
   (Uint8List, List<_Poly>) _decodePublicKey(Uint8List publicKey) {
     if (publicKey.length != publicKeyLength) {
-      throw ArgumentError('publicKey must be $publicKeyLength bytes, got ${publicKey.length}');
+      throw ArgumentError(
+          'publicKey must be $publicKeyLength bytes, got ${publicKey.length}');
     }
     final t1 = <_Poly>[];
     for (int i = 0; i < p.k; i++) {
@@ -415,7 +436,8 @@ class MlDsa {
   (Uint8List, Uint8List, Uint8List, List<_Poly>, List<_Poly>, List<_Poly>)
       _decodeSecretKey(Uint8List secretKey) {
     if (secretKey.length != secretKeyLength) {
-      throw ArgumentError('secretKey must be $secretKeyLength bytes, got ${secretKey.length}');
+      throw ArgumentError(
+          'secretKey must be $secretKeyLength bytes, got ${secretKey.length}');
     }
     int pos = 0;
     final rho = Uint8List.sublistView(secretKey, pos, pos + 32);
@@ -427,18 +449,21 @@ class MlDsa {
     final ec = _etaCoder;
     final s1 = <_Poly>[];
     for (int i = 0; i < p.l; i++) {
-      s1.add(ec.decode(Uint8List.sublistView(secretKey, pos, pos + ec.bytesLen)));
+      s1.add(
+          ec.decode(Uint8List.sublistView(secretKey, pos, pos + ec.bytesLen)));
       pos += ec.bytesLen;
     }
     final s2 = <_Poly>[];
     for (int i = 0; i < p.k; i++) {
-      s2.add(ec.decode(Uint8List.sublistView(secretKey, pos, pos + ec.bytesLen)));
+      s2.add(
+          ec.decode(Uint8List.sublistView(secretKey, pos, pos + ec.bytesLen)));
       pos += ec.bytesLen;
     }
     final tc = _t0Coder;
     final t0 = <_Poly>[];
     for (int i = 0; i < p.k; i++) {
-      t0.add(tc.decode(Uint8List.sublistView(secretKey, pos, pos + tc.bytesLen)));
+      t0.add(
+          tc.decode(Uint8List.sublistView(secretKey, pos, pos + tc.bytesLen)));
       pos += tc.bytesLen;
     }
     assert(pos == secretKeyLength);
@@ -524,7 +549,9 @@ class MlDsa {
     for (int i = p.l; i < p.l + p.k; i++) {
       s2.add(_rejBoundedPoly(xofPrime.get(i & 0xff, (i >> 8) & 0xff)));
     }
-    final s1Hat = <_Poly>[for (final poly in s1) _cr.nttEncode([...poly])];
+    final s1Hat = <_Poly>[
+      for (final poly in s1) _cr.nttEncode([...poly])
+    ];
     final t0 = <_Poly>[];
     final t1 = <_Poly>[];
     final xof = Xof.shake128(rho);
@@ -564,7 +591,9 @@ class MlDsa {
   Uint8List getPublicKey(Uint8List secretKey) {
     final (rho, _, _, s1, s2, _) = _decodeSecretKey(secretKey);
     final xof = Xof.shake128(rho);
-    final s1Hat = <_Poly>[for (final poly in s1) _cr.nttEncode([...poly])];
+    final s1Hat = <_Poly>[
+      for (final poly in s1) _cr.nttEncode([...poly])
+    ];
     final t1 = <_Poly>[];
     final tmp = _cr.newPoly(_n);
     for (int i = 0; i < p.k; i++) {
@@ -633,7 +662,8 @@ class MlDsa {
 
   /// Internal interface: signs the message bytes AS-IS (no `0x00 || len ||
   /// ctx` prefix — callers format M' themselves), per FIPS 204 §5.4.
-  Uint8List signInternal(Uint8List msg, Uint8List secretKey, {Object? extraEntropy}) {
+  Uint8List signInternal(Uint8List msg, Uint8List secretKey,
+      {Object? extraEntropy}) {
     final rnd = _resolveEntropy(extraEntropy);
     return _signImpl(msg, secretKey, rnd, ownRnd: extraEntropy == null);
   }
@@ -679,7 +709,9 @@ class MlDsa {
       for (int i = 0; i < p.l; i++, kappa++) {
         y.add(_zCoder.decode(x256.get(kappa & 0xff, kappa >> 8).read()));
       }
-      final z = <_Poly>[for (final poly in y) _cr.nttEncode([...poly])];
+      final z = <_Poly>[
+        for (final poly in y) _cr.nttEncode([...poly])
+      ];
       final w = <_Poly>[];
       for (int i = 0; i < p.k; i++) {
         // w ← NTT−1(A ∘ NTT(y))
@@ -720,7 +752,8 @@ class MlDsa {
       final h = <_Poly>[];
       for (int i = 0; i < p.k; i++) {
         final cs2 = _cr.nttDecode(_multiplyNTTs(s2[i], cHat)); // ⟨⟨cs2⟩⟩
-        final r0 = _Poly.from(_polySubRet(w[i], cs2).map(_lowBits)); // LowBits(w−cs2)
+        final r0 =
+            _Poly.from(_polySubRet(w[i], cs2).map(_lowBits)); // LowBits(w−cs2)
         if (_polyChknorm(r0, p.gamma2 - beta)) {
           rejected = true; // ||r0||∞ ≥ γ2 − β
           wipe(cTilde);
@@ -731,7 +764,8 @@ class MlDsa {
         if (_polyChknorm(ct0, p.gamma2)) {
           rejected = true; // ||ct0||∞ ≥ γ2
           wipe(cTilde);
-          _wipePolys([cHat, ...cs1, ...w1, ...w, ...z, ...y, ...h, cs2, r0, ct0]);
+          _wipePolys(
+              [cHat, ...cs1, ...w1, ...w, ...z, ...y, ...h, cs2, r0, ct0]);
           break;
         }
         _polyAdd(r0, ct0);
@@ -815,7 +849,9 @@ class MlDsa {
     final mu = shake256([tr, msg], _crhBytes);
     // Verifier's challenge: c ← SampleInBall(c̃); ĉ ← NTT(c)
     final c = _cr.nttEncode(_sampleInBall(cTilde));
-    final zNtt = <_Poly>[for (final poly in z) _cr.nttEncode([...poly])];
+    final zNtt = <_Poly>[
+      for (final poly in z) _cr.nttEncode([...poly])
+    ];
     final wTick1 = <_Poly>[];
     final xof = Xof.shake128(rho);
     for (int i = 0; i < p.k; i++) {

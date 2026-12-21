@@ -105,7 +105,7 @@ SHAKE-based variants share sizes, so they are listed once.
 
 ```yaml
 dependencies:
-  post_quantum_cryptography: ^0.2.3
+  post_quantum_cryptography: ^0.2.4
 ```
 
 ## Usage

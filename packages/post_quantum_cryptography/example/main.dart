@@ -38,7 +38,8 @@ void main() {
   print('ML-DSA-65 signature: ${sig.length} bytes');
   print('  verify (untampered): ${mlDsa65.verify(sig, msg, signer.publicKey)}');
   sig[sig.length >> 1] ^= 0x01;
-  print('  verify (1 flipped bit): ${mlDsa65.verify(sig, msg, signer.publicKey)}');
+  print(
+      '  verify (1 flipped bit): ${mlDsa65.verify(sig, msg, signer.publicKey)}');
   wipe(sig);
 
   // --- Hashes (FIPS 202 / FIPS 180-4) ----------------------------------------

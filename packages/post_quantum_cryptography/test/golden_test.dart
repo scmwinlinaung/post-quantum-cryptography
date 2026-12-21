@@ -59,8 +59,10 @@ Map<String, String> computeCase(Map<String, dynamic> c) {
       final ctx = hexToBytes(input['ctx'] as String);
       final rnd = hexToBytes(input['rnd'] as String);
       final kp = dsa.keygen(hexToBytes(input['seed'] as String));
-      final sigDet = dsa.sign(msg, kp.secretKey, context: ctx, extraEntropy: false);
-      final sigRnd = dsa.sign(msg, kp.secretKey, context: ctx, extraEntropy: rnd);
+      final sigDet =
+          dsa.sign(msg, kp.secretKey, context: ctx, extraEntropy: false);
+      final sigRnd =
+          dsa.sign(msg, kp.secretKey, context: ctx, extraEntropy: rnd);
       return {
         'pk': bytesToHex(kp.publicKey),
         'sk': bytesToHex(kp.secretKey),
@@ -83,7 +85,8 @@ Map<String, String> computeCase(Map<String, dynamic> c) {
     case 'xwing-chain':
       final kem = mlKem768X25519;
       final kp = kem.keygen(hexToBytes(input['seed'] as String));
-      final r = kem.encapsulate(kp.publicKey, hexToBytes(input['randomness'] as String));
+      final r = kem.encapsulate(
+          kp.publicKey, hexToBytes(input['randomness'] as String));
       final bad = Uint8List.fromList(r.cipherText);
       bad[5] = bad[5] ^ 0x08;
       return {
@@ -100,8 +103,10 @@ Map<String, String> computeCase(Map<String, dynamic> c) {
       final ctx = hexToBytes(input['ctx'] as String);
       final rnd = hexToBytes(input['rnd'] as String);
       final kp = slh.keygen(hexToBytes(input['seed'] as String));
-      final sigDet = slh.sign(msg, kp.secretKey, context: ctx, extraEntropy: false);
-      final sigRnd = slh.sign(msg, kp.secretKey, context: ctx, extraEntropy: rnd);
+      final sigDet =
+          slh.sign(msg, kp.secretKey, context: ctx, extraEntropy: false);
+      final sigRnd =
+          slh.sign(msg, kp.secretKey, context: ctx, extraEntropy: rnd);
       return {
         'pk': bytesToHex(kp.publicKey),
         'sk': bytesToHex(kp.secretKey),
@@ -161,7 +166,8 @@ void main() {
         final c = loadCases().firstWhere((x) => x['name'] == 'xwing-chain');
         final got = computeCase(c);
         // Flip one bit of the expected value: the comparison must diverge.
-        final corruptedBytes = hexToBytes((c['out'] as Map<String, dynamic>)['ss'] as String);
+        final corruptedBytes =
+            hexToBytes((c['out'] as Map<String, dynamic>)['ss'] as String);
         corruptedBytes[0] = corruptedBytes[0] ^ 0x01;
         expect(got['ss'], isNot(bytesToHex(corruptedBytes)),
             reason: 'canary: comparison detects corruption');

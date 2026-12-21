@@ -29,11 +29,12 @@ class Crystals {
     required this.brvBits,
     required this.isKyber,
     required List<int> Function(int) newPoly,
-  }) : _newPoly = newPoly,
-       nttZetas = _computeZetas(N, rootOfUnity, Q, brvBits);
+  })  : _newPoly = newPoly,
+        nttZetas = _computeZetas(N, rootOfUnity, Q, brvBits);
 
   final int N;
   final int Q;
+
   /// Inverse-transform normalizer: 128^-1 mod q (Kyber) / 256^-1 mod q (Dilithium).
   final int F;
   final int rootOfUnity;
@@ -160,7 +161,8 @@ class Crystals {
 
   /// Pack one little-endian `d`-bit word per coefficient (FIPS 203
   /// ByteEncode_d/ByteDecode_d, with optional lossy compression folded in).
-  PolyCoder bitsCoder(int d, {required int Function(int) encode, required int Function(int) decode}) {
+  PolyCoder bitsCoder(int d,
+      {required int Function(int) encode, required int Function(int) decode}) {
     return PolyCoder._(this, d, encode, decode);
   }
 }

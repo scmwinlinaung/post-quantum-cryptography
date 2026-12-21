@@ -33,14 +33,19 @@ class MlKemParams {
   });
 
   final String name;
+
   /// Module rank.
   final int k;
+
   /// CBD parameter for secret-key noise.
   final int eta1;
+
   /// CBD parameter for error noise.
   final int eta2;
+
   /// Compression width for the u vector.
   final int du;
+
   /// Compression width for the v polynomial.
   final int dv;
 }
@@ -88,7 +93,8 @@ PolyCoder _compressCoder(Crystals cr, int d) {
 
 // FIPS 203: product of degree-one polys w.r.t. the quadratic modulus.
 // Reduce a1*b1 before multiplying by zeta so every intermediate stays int32.
-(int, int) _baseCaseMultiply(Crystals cr, int a0, int a1, int b0, int b1, int zeta) {
+(int, int) _baseCaseMultiply(
+    Crystals cr, int a0, int a1, int b0, int b1, int zeta) {
   final c0 = cr.mod(cr.mod(a1 * b1) * zeta + a0 * b0);
   final c1 = cr.mod(a0 * b1 + a1 * b0);
   return (c0, c1);
@@ -99,8 +105,8 @@ _Poly _multiplyNTTs(Crystals cr, _Poly f, _Poly g) {
   for (int i = 0; i < _n ~/ 2; i++) {
     int z = cr.nttZetas[64 + (i >> 1)];
     if (i & 1 == 1) z = -z;
-    final (c0, c1) =
-        _baseCaseMultiply(cr, f[2 * i], f[2 * i + 1], g[2 * i], g[2 * i + 1], cr.mod(z));
+    final (c0, c1) = _baseCaseMultiply(
+        cr, f[2 * i], f[2 * i + 1], g[2 * i], g[2 * i + 1], cr.mod(z));
     f[2 * i] = c0;
     f[2 * i + 1] = c1;
   }
@@ -173,7 +179,10 @@ _Poly _sampleCBDBytes(Crystals cr, Uint8List buf, int eta) {
 }
 
 _Poly _sampleCBD(Crystals cr, Uint8List seed, int nonce, int eta) {
-  final prfOut = shake256([seed, Uint8List.fromList([nonce])], (eta * _n) ~/ 4);
+  final prfOut = shake256([
+    seed,
+    Uint8List.fromList([nonce])
+  ], (eta * _n) ~/ 4);
   return _sampleCBDBytes(cr, prfOut, eta);
 }
 
@@ -230,7 +239,9 @@ class MlKem {
     }
     // Algorithm 13 appends the parameter-set byte k before G(d || k), so the
     // same seed under different sets yields unrelated keys.
-    final seedDst = Uint8List(33)..setRange(0, 32, seed32)..[32] = p.k;
+    final seedDst = Uint8List(33)
+      ..setRange(0, 32, seed32)
+      ..[32] = p.k;
     final seedHash = sha3_512([seedDst]);
     final rho = Uint8List.sublistView(seedHash, 0, 32);
     final sigma = Uint8List.sublistView(seedHash, 32, 64);
@@ -323,10 +334,13 @@ class MlKem {
   }
 
   Uint8List _kpkeEncrypt(Uint8List publicKey, Uint8List msg, Uint8List seed) {
-    final tHat = _vecDecode(_poly12, Uint8List.sublistView(publicKey, 0, _kpkeSecretBytesLen));
-    final rho = Uint8List.sublistView(publicKey, _kpkeSecretBytesLen, _kpkePublicBytesLen);
+    final tHat = _vecDecode(
+        _poly12, Uint8List.sublistView(publicKey, 0, _kpkeSecretBytesLen));
+    final rho = Uint8List.sublistView(
+        publicKey, _kpkeSecretBytesLen, _kpkePublicBytesLen);
     final x = Xof.shake128(rho);
-    final res = _encryptCore(tHat, (i, j) => _sampleNTT(x.get(i, j)), msg, seed);
+    final res =
+        _encryptCore(tHat, (i, j) => _sampleNTT(x.get(i, j)), msg, seed);
     x.clean();
     return res;
   }
@@ -335,10 +349,12 @@ class MlKem {
     final u = <_Poly>[];
     for (int i = 0; i < p.k; i++) {
       u.add(_polyU.decode(
-        Uint8List.sublistView(cipherText, i * _polyU.bytesLen, (i + 1) * _polyU.bytesLen),
+        Uint8List.sublistView(
+            cipherText, i * _polyU.bytesLen, (i + 1) * _polyU.bytesLen),
       ));
     }
-    final v = _polyV.decode(Uint8List.sublistView(cipherText, p.k * _polyU.bytesLen));
+    final v =
+        _polyV.decode(Uint8List.sublistView(cipherText, p.k * _polyU.bytesLen));
     final sk = _vecDecode(_poly12, privateKey);
     final tmp = Uint16List(_n);
     for (int i = 0; i < p.k; i++) {
@@ -364,8 +380,10 @@ class MlKem {
     final secretKey = Uint8List(secretKeyLength);
     secretKey.setRange(0, sk.length, sk);
     secretKey.setRange(sk.length, sk.length + publicKey.length, publicKey);
-    secretKey.setRange(sk.length + publicKey.length, secretKey.length - 32, publicKeyHash);
-    secretKey.setRange(secretKey.length - 32, secretKey.length, Uint8List.sublistView(s, 32));
+    secretKey.setRange(
+        sk.length + publicKey.length, secretKey.length - 32, publicKeyHash);
+    secretKey.setRange(
+        secretKey.length - 32, secretKey.length, Uint8List.sublistView(s, 32));
     wipe(sk);
     wipe(publicKeyHash);
     return KemKeyPair(publicKey: publicKey, secretKey: secretKey);
@@ -375,19 +393,22 @@ class MlKem {
   Uint8List getPublicKey(Uint8List secretKey) {
     _checkSecretKeyLength(secretKey);
     return Uint8List.fromList(
-      Uint8List.sublistView(secretKey, _kpkeSecretBytesLen, _kpkeSecretBytesLen + publicKeyLength),
+      Uint8List.sublistView(secretKey, _kpkeSecretBytesLen,
+          _kpkeSecretBytesLen + publicKeyLength),
     );
   }
 
   void _checkSecretKeyLength(Uint8List secretKey) {
     if (secretKey.length != secretKeyLength) {
-      throw ArgumentError('secretKey must be $secretKeyLength bytes, got ${secretKey.length}');
+      throw ArgumentError(
+          'secretKey must be $secretKeyLength bytes, got ${secretKey.length}');
     }
   }
 
   void _validateModulus(Uint8List publicKey, String fn) {
     if (publicKey.length != publicKeyLength) {
-      throw ArgumentError('publicKey must be $publicKeyLength bytes, got ${publicKey.length}');
+      throw ArgumentError(
+          'publicKey must be $publicKeyLength bytes, got ${publicKey.length}');
     }
     // (Modulus check.) ek == ByteEncode12(ByteDecode12(ek)) must hold.
     final eke = Uint8List.fromList(
@@ -415,7 +436,8 @@ class MlKem {
     final publicKeyHash = sha3_256([publicKey]);
     final kr = sha3_512([m, publicKeyHash]);
     wipe(publicKeyHash);
-    final cipherText = _kpkeEncrypt(publicKey, m, Uint8List.sublistView(kr, 32, 64));
+    final cipherText =
+        _kpkeEncrypt(publicKey, m, Uint8List.sublistView(kr, 32, 64));
     final sharedSecret = Uint8List.fromList(Uint8List.sublistView(kr, 0, 32));
     wipe(kr); // sharedSecret is an independent copy
     return EncapResult(cipherText: cipherText, sharedSecret: sharedSecret);
@@ -434,7 +456,8 @@ class MlKem {
     // test = H(ek) must equal the stored hash (dk[384k : 768k+32] IS ek)
     final k768 = _kpkeSecretBytesLen;
     final hashStart = k768 + publicKeyLength;
-    final storedHash = Uint8List.sublistView(secretKey, hashStart, hashStart + 32);
+    final storedHash =
+        Uint8List.sublistView(secretKey, hashStart, hashStart + 32);
     final computedHash = sha3_256([
       Uint8List.sublistView(secretKey, k768, hashStart),
     ]);
@@ -447,7 +470,8 @@ class MlKem {
     final publicKeyHash =
         Uint8List.sublistView(secretKey, hashStart, hashStart + 32);
     final z = Uint8List.sublistView(secretKey, secretKeyLength - 32);
-    final msg = _kpkeDecrypt(cipherText, Uint8List.sublistView(secretKey, 0, k768));
+    final msg =
+        _kpkeDecrypt(cipherText, Uint8List.sublistView(secretKey, 0, k768));
     final kr = sha3_512([msg, publicKeyHash]);
     final kHat = Uint8List.fromList(Uint8List.sublistView(kr, 0, 32));
     final cipherText2 = _kpkeEncrypt(
@@ -470,10 +494,13 @@ class MlKem {
 }
 
 /// ML-KEM-512: k=2, η1=3, η2=2, du=10, dv=4.
-final MlKem mlKem512 = MlKem(const MlKemParams(name: 'ML-KEM-512', k: 2, eta1: 3, eta2: 2, du: 10, dv: 4));
+final MlKem mlKem512 = MlKem(const MlKemParams(
+    name: 'ML-KEM-512', k: 2, eta1: 3, eta2: 2, du: 10, dv: 4));
 
 /// ML-KEM-768: k=3, η1=2, η2=2, du=10, dv=4.
-final MlKem mlKem768 = MlKem(const MlKemParams(name: 'ML-KEM-768', k: 3, eta1: 2, eta2: 2, du: 10, dv: 4));
+final MlKem mlKem768 = MlKem(const MlKemParams(
+    name: 'ML-KEM-768', k: 3, eta1: 2, eta2: 2, du: 10, dv: 4));
 
 /// ML-KEM-1024: k=4, η1=2, η2=2, du=11, dv=5.
-final MlKem mlKem1024 = MlKem(const MlKemParams(name: 'ML-KEM-1024', k: 4, eta1: 2, eta2: 2, du: 11, dv: 5));
+final MlKem mlKem1024 = MlKem(const MlKemParams(
+    name: 'ML-KEM-1024', k: 4, eta1: 2, eta2: 2, du: 11, dv: 5));

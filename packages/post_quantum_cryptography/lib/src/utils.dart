@@ -30,7 +30,8 @@ Uint8List concatBytes(List<Uint8List> parts) {
 /// XORs two equally sized byte arrays into a new array.
 Uint8List xorBytes(Uint8List a, Uint8List b) {
   if (a.length != b.length) {
-    throw ArgumentError('xorBytes: lengths differ (${a.length} != ${b.length})');
+    throw ArgumentError(
+        'xorBytes: lengths differ (${a.length} != ${b.length})');
   }
   final out = Uint8List(a.length);
   for (int i = 0; i < a.length; i++) {

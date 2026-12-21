@@ -40,7 +40,10 @@ void main() {
     test('vector files exist', () {
       expect(vectorsExist, true,
           reason: 'run scripts/fetch-vectors.mjs at the repo root');
-    }, skip: vectorsExist ? null : 'vectors missing: run scripts/fetch-vectors.mjs');
+    },
+        skip: vectorsExist
+            ? null
+            : 'vectors missing: run scripts/fetch-vectors.mjs');
 
     test('keyGen: seed -> (ek, dk) matches ACVP for all 75 cases', () {
       final cases = loadCases('ml-kem-keygen.json');
@@ -52,21 +55,23 @@ void main() {
         expect(bytesToHex(kp.secretKey), equals(c['dk']),
             reason: '${c['set']} dk');
       }
-    }, skip: vectorsExist ? null : 'vectors missing',
+    },
+        skip: vectorsExist ? null : 'vectors missing',
         timeout: const Timeout(Duration(minutes: 5)));
 
     test('encapsulation: (ek, m) -> (c, K) matches ACVP for all cases', () {
       final cases = loadCases('ml-kem-encap-decap.json');
       for (final c in cases) {
         if (c['fn'] != 'encapsulation') continue;
-        final r = kemSet[c['set'] as String]!
-            .encapsulate(hexToBytes(c['ek'] as String), hexToBytes(c['m'] as String));
+        final r = kemSet[c['set'] as String]!.encapsulate(
+            hexToBytes(c['ek'] as String), hexToBytes(c['m'] as String));
         expect(bytesToHex(r.cipherText), equals(c['c']),
             reason: '${c['set']} c');
         expect(bytesToHex(r.sharedSecret), equals(c['k']),
             reason: '${c['set']} K');
       }
-    }, skip: vectorsExist ? null : 'vectors missing',
+    },
+        skip: vectorsExist ? null : 'vectors missing',
         timeout: const Timeout(Duration(minutes: 5)));
 
     test('decapsulation: matches ACVP incl. implicit-rejection cases', () {
@@ -74,15 +79,16 @@ void main() {
       var implicitRejections = 0;
       for (final c in cases) {
         if (c['fn'] != 'decapsulation') continue;
-        final ss = kemSet[c['set'] as String]!
-            .decapsulate(hexToBytes(c['c'] as String), hexToBytes(c['dk'] as String));
+        final ss = kemSet[c['set'] as String]!.decapsulate(
+            hexToBytes(c['c'] as String), hexToBytes(c['dk'] as String));
         expect(bytesToHex(ss), equals(c['k']),
             reason: '${c['set']} ${c['reason']}');
         if (c['reason'] == 'modified ciphertext') implicitRejections++;
       }
       // 5 per set: never silently skip the implicit-rejection path.
       expect(implicitRejections, equals(15));
-    }, skip: vectorsExist ? null : 'vectors missing',
+    },
+        skip: vectorsExist ? null : 'vectors missing',
         timeout: const Timeout(Duration(minutes: 5)));
   });
 
@@ -101,10 +107,13 @@ void main() {
             reason: 'registry ct');
         for (var i = 0; i < 100; i++) {
           final kp = kem.keygen();
-          expect(kp.publicKey.length, equals(kem.publicKeyLength), reason: 'pk');
-          expect(kp.secretKey.length, equals(kem.secretKeyLength), reason: 'sk');
+          expect(kp.publicKey.length, equals(kem.publicKeyLength),
+              reason: 'pk');
+          expect(kp.secretKey.length, equals(kem.secretKeyLength),
+              reason: 'sk');
           final r = kem.encapsulate(kp.publicKey);
-          expect(r.cipherText.length, equals(kem.cipherTextLength), reason: 'ct');
+          expect(r.cipherText.length, equals(kem.cipherTextLength),
+              reason: 'ct');
           expect(r.sharedSecret.length, equals(32), reason: 'ss');
           final ss = kem.decapsulate(r.cipherText, kp.secretKey);
           expect(bytesToHex(ss), equals(bytesToHex(r.sharedSecret)),
@@ -134,7 +143,8 @@ void main() {
   group('ML-KEM adversarial', () {
     final kem = mlKem768;
 
-    test('bit-flipped ciphertext never throws; equal corrupted cts give equal secrets',
+    test(
+        'bit-flipped ciphertext never throws; equal corrupted cts give equal secrets',
         () {
       final kp = kem.keygen();
       final r = kem.encapsulate(kp.publicKey);
@@ -143,8 +153,8 @@ void main() {
         final bad = Uint8List.fromList(r.cipherText);
         bad[pos] = bad[pos] ^ 0x01;
         Uint8List ss = Uint8List(0);
-        expect(() => ss = kem.decapsulate(bad, kp.secretKey),
-            returnsNormally, reason: 'flip@$pos');
+        expect(() => ss = kem.decapsulate(bad, kp.secretKey), returnsNormally,
+            reason: 'flip@$pos');
         // Determinism of implicit rejection: same corrupted ct -> same secret.
         final ss2 = kem.decapsulate(bad, kp.secretKey);
         expect(bytesToHex(ss), equals(bytesToHex(ss2)));
@@ -164,14 +174,12 @@ void main() {
       expect(() => kem.decapsulate(Uint8List(0), kp.secretKey),
           throwsArgumentError);
       expect(
-          () => kem.decapsulate(
-              r.cipherText,
-              Uint8List.sublistView(
-                  kp.secretKey, 0, kem.secretKeyLength - 1)),
+          () => kem.decapsulate(r.cipherText,
+              Uint8List.sublistView(kp.secretKey, 0, kem.secretKeyLength - 1)),
           throwsArgumentError);
       expect(
-          () => kem.encapsulate(Uint8List.sublistView(
-              kp.publicKey, 0, kem.publicKeyLength - 1)),
+          () => kem.encapsulate(
+              Uint8List.sublistView(kp.publicKey, 0, kem.publicKeyLength - 1)),
           throwsArgumentError);
     });
 
@@ -183,17 +191,18 @@ void main() {
       // ByteEncode12(ByteDecode12) roundtrip no longer reproduces ek.
       badEk[0] = 0xff;
       badEk[1] = badEk[1] | 0x0f;
-      expect(() => kem.encapsulate(badEk),
-          throwsA(isA<ArgumentError>().having(
-              (e) => e.message, 'message', contains('modulus'))));
+      expect(
+          () => kem.encapsulate(badEk),
+          throwsA(isA<ArgumentError>()
+              .having((e) => e.message, 'message', contains('modulus'))));
       // Secret key with a hash that doesn't match the embedded ek.
       final badSk = Uint8List.fromList(kp.secretKey);
       badSk[kem.secretKeyLength - 64] =
           badSk[kem.secretKeyLength - 64] ^ 0xff; // inside H(ek) region
       expect(
           () => kem.decapsulate(Uint8List(kem.cipherTextLength), badSk),
-          throwsA(isA<ArgumentError>().having(
-              (e) => e.message, 'message', contains('hash check'))));
+          throwsA(isA<ArgumentError>()
+              .having((e) => e.message, 'message', contains('hash check'))));
     });
 
     test('keygen seed requires 64 bytes', () {

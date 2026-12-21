@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.2.4
+
+- **Pub score polish (140 → 160):** the pubspec `description` had crept to
+  199 characters — pub.dev caps it at 180 and scored the package "too long"
+  — so it is trimmed back under the limit, and the whole package is
+  reformatted with Dart 3.14.3, the SDK pub.dev analyzes with, so
+  `dart format` is clean on the scorecard too. No API, algorithm, or
+  behavior changes; the full test regime passes unchanged.
+
 ## 0.2.3
 
 - **Marketing GIF in the README** — the web playground playing the full

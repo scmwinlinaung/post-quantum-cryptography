@@ -22,7 +22,8 @@ final BigInt _two32 = BigInt.from(1) << 32;
 
 /// floor(p^(1/3) * 2^bits) via integer Newton iteration (exact).
 BigInt _icbrt(int p, int bits) {
-  final n = BigInt.from(p) << (3 * bits); // p * 2^(3*bits): cbrt = cbrt(p) * 2^bits
+  final n =
+      BigInt.from(p) << (3 * bits); // p * 2^(3*bits): cbrt = cbrt(p) * 2^bits
   BigInt y = BigInt.from((math.pow(p, 1 / 3) * 1024).ceil()) << (bits - 10);
   BigInt x;
   do {
@@ -106,14 +107,27 @@ void _sha256Compress(Uint32List s, Uint32List w) {
       final wv = w[j];
       final w15 = w[(j + 1) & 15];
       final w2 = w[(j + 14) & 15];
-      final s0 = (((w15 >>> 7) | (w15 << 25)) ^ ((w15 >>> 18) | (w15 << 14)) ^ (w15 >>> 3)) & _mask32;
-      final s1 = (((w2 >>> 17) | (w2 << 15)) ^ ((w2 >>> 19) | (w2 << 13)) ^ (w2 >>> 10)) & _mask32;
+      final s0 = (((w15 >>> 7) | (w15 << 25)) ^
+              ((w15 >>> 18) | (w15 << 14)) ^
+              (w15 >>> 3)) &
+          _mask32;
+      final s1 = (((w2 >>> 17) | (w2 << 15)) ^
+              ((w2 >>> 19) | (w2 << 13)) ^
+              (w2 >>> 10)) &
+          _mask32;
       w[j] = (wv + s0 + w[(j + 9) & 15] + s1) & _mask32;
     }
     final wv = w[j];
     int t1 = (h + _sha256K[i] + wv + (g ^ (e & (f ^ g)))) & _mask32;
-    t1 = (t1 + (((e >>> 6) | (e << 26)) ^ ((e >>> 11) | (e << 21)) ^ ((e >>> 25) | (e << 7)))) & _mask32;
-    int t2 = (((a >>> 2) | (a << 30)) ^ ((a >>> 13) | (a << 19)) ^ ((a >>> 22) | (a << 10))) & _mask32;
+    t1 = (t1 +
+            (((e >>> 6) | (e << 26)) ^
+                ((e >>> 11) | (e << 21)) ^
+                ((e >>> 25) | (e << 7)))) &
+        _mask32;
+    int t2 = (((a >>> 2) | (a << 30)) ^
+            ((a >>> 13) | (a << 19)) ^
+            ((a >>> 22) | (a << 10))) &
+        _mask32;
     t2 = (t2 + ((a & b) ^ (c & (a ^ b)))) & _mask32;
     h = g;
     g = f;
@@ -182,7 +196,8 @@ class Sha256 implements Sha2Base {
       offset += blockLen;
     }
     if (offset < data.length) {
-      _buffer.setRange(_bufferPos, _bufferPos + (data.length - offset), data.sublist(offset));
+      _buffer.setRange(_bufferPos, _bufferPos + (data.length - offset),
+          data.sublist(offset));
       _bufferPos += data.length - offset;
     }
     return this;
@@ -203,7 +218,9 @@ class Sha256 implements Sha2Base {
   @override
   void digestInto(Uint8List out) {
     if (_finished) throw StateError('sha256: digest was already called');
-    if (out.length < outputLen) throw ArgumentError('sha256: output buffer too small');
+    if (out.length < outputLen) {
+      throw ArgumentError('sha256: output buffer too small');
+    }
     _finished = true;
     // Padding: 0x80, zeros, 64-bit big-endian bit length (high word zero:
     // messages stay far below 2^61 bytes).
@@ -281,10 +298,14 @@ void _sha512Compress(Uint64List s, Uint64List w) {
     }
     final wv = w[j];
     // Sigma1 = rotr 14 ^ rotr 18 ^ rotr 41
-    final s1 = ((e >>> 14) | (e << 50)) ^ ((e >>> 18) | (e << 46)) ^ ((e >>> 41) | (e << 23));
+    final s1 = ((e >>> 14) | (e << 50)) ^
+        ((e >>> 18) | (e << 46)) ^
+        ((e >>> 41) | (e << 23));
     final t1 = h + _k512(i) + wv + (g ^ (e & (f ^ g))) + s1;
     // Sigma0 = rotr 28 ^ rotr 34 ^ rotr 39
-    final s0 = ((a >>> 28) | (a << 36)) ^ ((a >>> 34) | (a << 30)) ^ ((a >>> 39) | (a << 25));
+    final s0 = ((a >>> 28) | (a << 36)) ^
+        ((a >>> 34) | (a << 30)) ^
+        ((a >>> 39) | (a << 25));
     final maj = (a & b) ^ (c & (a ^ b));
     final t2 = s0 + maj;
     h = g;
@@ -353,7 +374,8 @@ class Sha512 implements Sha2Base {
       offset += blockLen;
     }
     if (offset < data.length) {
-      _buffer.setRange(_bufferPos, _bufferPos + (data.length - offset), data.sublist(offset));
+      _buffer.setRange(_bufferPos, _bufferPos + (data.length - offset),
+          data.sublist(offset));
       _bufferPos += data.length - offset;
     }
     return this;
@@ -371,7 +393,9 @@ class Sha512 implements Sha2Base {
   @override
   void digestInto(Uint8List out) {
     if (_finished) throw StateError('sha512: digest was already called');
-    if (out.length < outputLen) throw ArgumentError('sha512: output buffer too small');
+    if (out.length < outputLen) {
+      throw ArgumentError('sha512: output buffer too small');
+    }
     _finished = true;
     final bits = (_totalLen + _bufferPos) * 8;
     _buffer[_bufferPos] = 0x80;
@@ -459,6 +483,7 @@ class Sha512Fn implements Sha2HashFn {
 
 /// SHA-256 function singleton.
 const Sha2HashFn sha256Hash = Sha256Fn();
+
 /// SHA-512 function singleton.
 const Sha2HashFn sha512Hash = Sha512Fn();
 
@@ -468,7 +493,9 @@ class Hmac {
   final Sha2Base _oHash;
   bool _finished = false;
 
-  Hmac(Sha2HashFn hashFn, Uint8List key) : _iHash = hashFn.create(), _oHash = hashFn.create() {
+  Hmac(Sha2HashFn hashFn, Uint8List key)
+      : _iHash = hashFn.create(),
+        _oHash = hashFn.create() {
     final blockLen = hashFn.blockLen;
     Uint8List k = key;
     if (k.length > blockLen) k = hashFn.create().update(k).digest();

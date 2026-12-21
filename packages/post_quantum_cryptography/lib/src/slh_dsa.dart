@@ -58,12 +58,18 @@ class SlhParams {
   final int securityLevel;
 }
 
-const SlhParams _p128s = SlhParams(name: 'SLH-DSA-128s', n: 16, h: 63, d: 7, k: 14, a: 12, securityLevel: 128);
-const SlhParams _p128f = SlhParams(name: 'SLH-DSA-128f', n: 16, h: 66, d: 22, k: 33, a: 6, securityLevel: 128);
-const SlhParams _p192s = SlhParams(name: 'SLH-DSA-192s', n: 24, h: 63, d: 7, k: 17, a: 14, securityLevel: 192);
-const SlhParams _p192f = SlhParams(name: 'SLH-DSA-192f', n: 24, h: 66, d: 22, k: 33, a: 8, securityLevel: 192);
-const SlhParams _p256s = SlhParams(name: 'SLH-DSA-256s', n: 32, h: 64, d: 8, k: 22, a: 14, securityLevel: 256);
-const SlhParams _p256f = SlhParams(name: 'SLH-DSA-256f', n: 32, h: 68, d: 17, k: 35, a: 9, securityLevel: 256);
+const SlhParams _p128s = SlhParams(
+    name: 'SLH-DSA-128s', n: 16, h: 63, d: 7, k: 14, a: 12, securityLevel: 128);
+const SlhParams _p128f = SlhParams(
+    name: 'SLH-DSA-128f', n: 16, h: 66, d: 22, k: 33, a: 6, securityLevel: 128);
+const SlhParams _p192s = SlhParams(
+    name: 'SLH-DSA-192s', n: 24, h: 63, d: 7, k: 17, a: 14, securityLevel: 192);
+const SlhParams _p192f = SlhParams(
+    name: 'SLH-DSA-192f', n: 24, h: 66, d: 22, k: 33, a: 8, securityLevel: 192);
+const SlhParams _p256s = SlhParams(
+    name: 'SLH-DSA-256s', n: 32, h: 64, d: 8, k: 22, a: 14, securityLevel: 256);
+const SlhParams _p256f = SlhParams(
+    name: 'SLH-DSA-256f', n: 32, h: 68, d: 17, k: 35, a: 9, securityLevel: 256);
 
 // FIPS 205 ADRS.setTypeAndClear selectors.
 const int _adrsWots = 0;
@@ -130,8 +136,10 @@ class _SlhContext {
   });
 
   final Uint8List Function(Uint8List addr) prfAddr;
-  final Uint8List Function(Uint8List skPrf, Uint8List random, Uint8List msg) prfMsg;
-  final Uint8List Function(Uint8List r, Uint8List pk, Uint8List m, int outLen) hMsg;
+  final Uint8List Function(Uint8List skPrf, Uint8List random, Uint8List msg)
+      prfMsg;
+  final Uint8List Function(Uint8List r, Uint8List pk, Uint8List m, int outLen)
+      hMsg;
   final Uint8List Function(Uint8List input, Uint8List addr) thash1;
   final Uint8List Function(int blocks, Uint8List input, Uint8List addr) thashN;
   final void Function() clean;
@@ -205,11 +213,13 @@ class SlhDsa {
 
   /// Security level in bits (128/192/256).
   int get securityLevel => p.securityLevel;
+
   /// Deterministic keygen seed length (3n: SK.seed || SK.prf || PK.seed).
   int get seedLength => _seedLen;
   int get publicKeyLength => _publicKeyLength;
   int get secretKeyLength => _secretKeyLength;
   int get signatureLength => _signatureLength;
+
   /// Hedged randomness length (n bytes).
   int get signRandLength => p.n;
 
@@ -325,7 +335,9 @@ class SlhDsa {
     int idxOffset,
     Uint8List treeAddr,
     _LeafInfo? info,
-    Uint8List Function(int leafIdx, int addrOffset, _SlhContext context, _LeafInfo? info) leafFn,
+    Uint8List Function(
+            int leafIdx, int addrOffset, _SlhContext context, _LeafInfo? info)
+        leafFn,
   ) {
     final n = p.n;
     final maxIdx = (1 << height) - 1;
@@ -357,7 +369,8 @@ class SlhDsa {
 
   /// WOTS+ leaf: pk chains (capturing the signature chain at `wotsSteps`
   /// when this walk signs a real leaf) folded to the leaf root.
-  Uint8List _wotsLeaf(int leafIdx, int addrOffset, _SlhContext context, _LeafInfo? info) {
+  Uint8List _wotsLeaf(
+      int leafIdx, int addrOffset, _SlhContext context, _LeafInfo? info) {
     final n = p.n;
     final wotsPk = Uint8List(_wotsLen * n);
     // keygen() passes leafIdx = 0xffffffff so no real leaf matches: every
@@ -388,10 +401,12 @@ class SlhDsa {
     Uint8List treeAddr,
     _LeafInfo info,
   ) =>
-      _treehash(_treeHeight, context, leafIdx, idxOffset, treeAddr, info, _wotsLeaf);
+      _treehash(
+          _treeHeight, context, leafIdx, idxOffset, treeAddr, info, _wotsLeaf);
 
   /// FORS leaf: PRF then T_l keyed by the FORS tree address.
-  Uint8List _forsLeaf(int leafIdx, int addrOffset, _SlhContext context, _LeafInfo? info) {
+  Uint8List _forsLeaf(
+      int leafIdx, int addrOffset, _SlhContext context, _LeafInfo? info) {
     final leafAddr = info!.leafAddr;
     _setAddr(leafAddr, type: _adrsForsPrf, index: addrOffset);
     final prf = context.prfAddr(leafAddr);
@@ -412,7 +427,8 @@ class SlhDsa {
       leafAddr: forsLeafAddr,
       pkAddr: Uint8List(_addrBytes),
     );
-    return _treehash(p.a, context, leafIdx, idxOffset, treeAddr, holder, _forsLeaf);
+    return _treehash(
+        p.a, context, leafIdx, idxOffset, treeAddr, holder, _forsLeaf);
   }
 
   /// xmss_sign fused with the subtree-root computation ht_sign needs: one
@@ -486,7 +502,8 @@ class SlhDsa {
     if (seed != null && seed.length != _seedLen) {
       throw ArgumentError('seed must be $_seedLen bytes, got ${seed.length}');
     }
-    final seedBytes = seed == null ? randomBytes(_seedLen) : Uint8List.fromList(seed);
+    final seedBytes =
+        seed == null ? randomBytes(_seedLen) : Uint8List.fromList(seed);
     // SK.seed, SK.prf, PK.seed: three random n-byte strings.
     final n = p.n;
     final secretSeed = Uint8List.sublistView(seedBytes, 0, n);
@@ -496,7 +513,8 @@ class SlhDsa {
     // ADRS.setLayerAddress(d − 1); PK.root ← xmss_node(SK.seed, 0, h′, ...)
     final topTreeAddr = _setAddr(null, layer: p.d - 1);
     final wotsAddr = _setAddr(null, layer: p.d - 1);
-    final res = _merkleSign(context, wotsAddr, topTreeAddr, 0xffffffff, Uint8List(n));
+    final res =
+        _merkleSign(context, wotsAddr, topTreeAddr, 0xffffffff, Uint8List(n));
     final publicKey = Uint8List(_publicKeyLength)
       ..setRange(0, n, publicSeed)
       ..setRange(n, 2 * n, res.root);
@@ -537,10 +555,12 @@ class SlhDsa {
   /// Internal interface: signs the message bytes AS-IS (no
   /// `0x00 || len || ctx` prefix — callers format M' themselves), per
   /// FIPS 205 §9.3.
-  Uint8List signInternal(Uint8List msg, Uint8List secretKey, {Object? extraEntropy}) =>
+  Uint8List signInternal(Uint8List msg, Uint8List secretKey,
+          {Object? extraEntropy}) =>
       _signImpl(msg, secretKey, extraEntropy);
 
-  Uint8List _signImpl(Uint8List msg, Uint8List secretKey, Object? extraEntropy) {
+  Uint8List _signImpl(
+      Uint8List msg, Uint8List secretKey, Object? extraEntropy) {
     final n = p.n;
     _checkLen(secretKey, _secretKeyLength, 'secretKey');
     final skSeed = Uint8List.sublistView(secretKey, 0, n);
@@ -556,11 +576,13 @@ class SlhDsa {
       random = Uint8List.fromList(pkSeed);
     } else if (extraEntropy is Uint8List) {
       if (extraEntropy.length != n) {
-        throw ArgumentError('extraEntropy must be $n bytes, got ${extraEntropy.length}');
+        throw ArgumentError(
+            'extraEntropy must be $n bytes, got ${extraEntropy.length}');
       }
       random = Uint8List.fromList(extraEntropy);
     } else {
-      throw ArgumentError('extraEntropy must be null, false, or a $n-byte Uint8List');
+      throw ArgumentError(
+          'extraEntropy must be null, false, or a $n-byte Uint8List');
     }
     final context = _getContext(pkSeed, skSeed);
     // R ← PRFmsg(SK.prf, opt_rand, M)
@@ -568,7 +590,8 @@ class SlhDsa {
     final hm = _hashMessage(r, pk, msg, context);
     var tree = hm.tree;
     var leafIdx = hm.leafIdx;
-    final wotsAddr = _setAddr(null, type: _adrsWots, tree: tree, keypair: leafIdx);
+    final wotsAddr =
+        _setAddr(null, type: _adrsWots, tree: tree, keypair: leafIdx);
     final forsLeafAddr = _setAddr(null, keypairAddr: wotsAddr);
     final forsTreeAddr = _setAddr(null, keypairAddr: wotsAddr);
     final indices = _indicesOf(hm.md);
@@ -577,11 +600,13 @@ class SlhDsa {
     final forsAuths = <Uint8List>[];
     for (int i = 0; i < indices.length; i++) {
       final idxOffset = i << p.a;
-      _setAddr(forsTreeAddr, type: _adrsForsPrf, height: 0, index: indices[i] + idxOffset);
+      _setAddr(forsTreeAddr,
+          type: _adrsForsPrf, height: 0, index: indices[i] + idxOffset);
       // Copy: prfAddr may return a scratch view retained across forsTreehash.
       final prf = Uint8List.fromList(context.prfAddr(forsTreeAddr));
       _setAddr(forsTreeAddr, type: _adrsForsTree);
-      final res = _forsTreehash(context, indices[i], idxOffset, forsTreeAddr, forsLeafAddr);
+      final res = _forsTreehash(
+          context, indices[i], idxOffset, forsTreeAddr, forsLeafAddr);
       // Copy: roots feed a hash call later; keep them independent.
       forsPrf.add(prf);
       forsRoots.add(Uint8List.fromList(res.root));
@@ -589,7 +614,8 @@ class SlhDsa {
     }
     final forsPkAddr = _setAddr(null, type: _adrsForsPk, keypairAddr: wotsAddr);
     // Copy: root must survive every hash call in the hypertree loop below.
-    final root = Uint8List.fromList(context.thashN(p.k, concatBytes(forsRoots), forsPkAddr));
+    final root = Uint8List.fromList(
+        context.thashN(p.k, concatBytes(forsRoots), forsPkAddr));
     final treeAddr = _setAddr(null, type: _adrsHashTree);
     final wotsSigs = <Uint8List>[];
     final wotsAuths = <Uint8List>[];
@@ -657,9 +683,11 @@ class SlhDsa {
     final hm = _hashMessage(r, publicKey, msg, context);
     var tree = hm.tree;
     var leafIdx = hm.leafIdx;
-    final wotsAddr = _setAddr(null, type: _adrsWots, tree: tree, keypair: leafIdx);
+    final wotsAddr =
+        _setAddr(null, type: _adrsWots, tree: tree, keypair: leafIdx);
     final roots = <Uint8List>[];
-    final forsTreeAddr = _setAddr(null, type: _adrsForsTree, keypairAddr: wotsAddr);
+    final forsTreeAddr =
+        _setAddr(null, type: _adrsForsTree, keypairAddr: wotsAddr);
     final indices = _indicesOf(hm.md);
     int off = n;
     for (int i = 0; i < indices.length; i++) {
@@ -672,11 +700,13 @@ class SlhDsa {
       final leaf = context.thash1(prf, forsTreeAddr);
       // Copy: computeRoot returns a thashN scratch view retained in roots.
       roots.add(Uint8List.fromList(
-        _computeRoot(leaf, indices[i], idxOffset, authPath, p.a, context, forsTreeAddr),
+        _computeRoot(
+            leaf, indices[i], idxOffset, authPath, p.a, context, forsTreeAddr),
       ));
     }
     final forsPkAddr = _setAddr(null, type: _adrsForsPk, keypairAddr: wotsAddr);
-    var root = Uint8List.fromList(context.thashN(p.k, concatBytes(roots), forsPkAddr));
+    var root =
+        Uint8List.fromList(context.thashN(p.k, concatBytes(roots), forsPkAddr));
     final treeAddr = _setAddr(null, type: _adrsHashTree);
     final wotsPkAddr = _setAddr(null, type: _adrsWotsPk);
     final wotsPk = Uint8List(_wotsEntry);
@@ -713,8 +743,8 @@ class SlhDsa {
 
   // ------------------------------------------------ hash instantiations --
 
-  late final _SlhContext Function(Uint8List pubSeed, Uint8List? skSeed) _getContext =
-      _isShake ? _makeShakeContext : _makeSha2Context;
+  late final _SlhContext Function(Uint8List pubSeed, Uint8List? skSeed)
+      _getContext = _isShake ? _makeShakeContext : _makeSha2Context;
 
   /// FIPS 205 §11.1: SHAKE contexts hash full uncompressed 32-byte addresses.
   /// Each call is a fresh SHAKE256 absorb of PK.seed (or SK.prf) + inputs.
@@ -723,7 +753,11 @@ class SlhDsa {
     Uint8List thash(int blocks, Uint8List input, Uint8List addr) {
       final len = blocks * n;
       return shake256(
-        [pubSeed, addr, input.length == len ? input : Uint8List.sublistView(input, 0, len)],
+        [
+          pubSeed,
+          addr,
+          input.length == len ? input : Uint8List.sublistView(input, 0, len)
+        ],
         n,
       );
     }
@@ -753,8 +787,12 @@ class SlhDsa {
   /// next call on the same lane).
   _SlhContext _makeSha2Context(Uint8List pubSeed, Uint8List? skSeed) {
     final n = p.n;
-    final h0ps = _h0.create()..update(pubSeed)..update(Uint8List(_h0.blockLen - n));
-    final h1ps = _h1.create()..update(pubSeed)..update(Uint8List(_h1.blockLen - n));
+    final h0ps = _h0.create()
+      ..update(pubSeed)
+      ..update(Uint8List(_h0.blockLen - n));
+    final h1ps = _h1.create()
+      ..update(pubSeed)
+      ..update(Uint8List(_h1.blockLen - n));
     Sha2Base h0tmp = h0ps.clone();
     Sha2Base h1tmp = h1ps.clone();
     final h0out = Uint8List(_h0.outputLen);
@@ -786,7 +824,10 @@ class SlhDsa {
 
     Uint8List thashN(int blocks, Uint8List input, Uint8List addr) {
       final len = blocks * n;
-      return lane1([addr, input.length == len ? input : Uint8List.sublistView(input, 0, len)]);
+      return lane1([
+        addr,
+        input.length == len ? input : Uint8List.sublistView(input, 0, len)
+      ]);
     }
 
     return _SlhContext(
@@ -794,7 +835,8 @@ class SlhDsa {
         if (skSeed == null) throw StateError('no sk seed');
         return lane0([addr, skSeed]);
       },
-      prfMsg: (skPrf, random, msg) => hmac(_h1, skPrf, [random, msg]).sublist(0, n),
+      prfMsg: (skPrf, random, msg) =>
+          hmac(_h1, skPrf, [random, msg]).sublist(0, n),
       hMsg: (r, pk, m, outLen) {
         final inner = _h1.create()
           ..update(Uint8List.sublistView(r, 0, n))
@@ -807,7 +849,10 @@ class SlhDsa {
         ]);
         return _mgf1(_h1, seed, outLen);
       },
-      thash1: (input, addr) => lane0([addr, input.length == n ? input : Uint8List.sublistView(input, 0, n)]),
+      thash1: (input, addr) => lane0([
+        addr,
+        input.length == n ? input : Uint8List.sublistView(input, 0, n)
+      ]),
       thashN: thashN,
       clean: () {
         h0ps.destroy();
@@ -823,14 +868,17 @@ class SlhDsa {
   /// RFC 8017 Appendix B.2.1 MGF1, restricted to SLH-DSA's small outputs.
   Uint8List _mgf1(Sha2HashFn hashFn, Uint8List seed, int length) {
     if (length > 0x100000000) throw ArgumentError('mask too long');
-    final outLen = ((length + hashFn.outputLen - 1) ~/ hashFn.outputLen) * hashFn.outputLen;
+    final outLen = ((length + hashFn.outputLen - 1) ~/ hashFn.outputLen) *
+        hashFn.outputLen;
     final out = Uint8List(outLen);
     final counterB = ByteData(4);
     final block = Uint8List(hashFn.outputLen);
     int o = 0;
     for (int counter = 0; o < outLen; counter++) {
       counterB.setUint32(0, counter); // big-endian per RFC 8017
-      final h = hashFn.create()..update(seed)..update(counterB.buffer.asUint8List());
+      final h = hashFn.create()
+        ..update(seed)
+        ..update(counterB.buffer.asUint8List());
       h.digestInto(block);
       out.setRange(o, o + hashFn.outputLen, block);
       o += hashFn.outputLen;
@@ -848,7 +896,11 @@ class SlhDsa {
     if (c.length > 255) {
       throw RangeError('context should be 255 bytes or less');
     }
-    return concatBytes([Uint8List.fromList([0, c.length]), c, msg]);
+    return concatBytes([
+      Uint8List.fromList([0, c.length]),
+      c,
+      msg
+    ]);
   }
 
   void _checkLen(Uint8List bytes, int expected, String name) {
@@ -859,15 +911,27 @@ class SlhDsa {
 }
 
 // Table 2 rows: pk 2n, sk 4n, seed 3n; signatures 7856 (128s) … 49856 (256f).
-final SlhDsa slhDsaSha2_128s = SlhDsa._(_p128s, shake: false, sha2Category1: true);
-final SlhDsa slhDsaSha2_128f = SlhDsa._(_p128f, shake: false, sha2Category1: true);
-final SlhDsa slhDsaSha2_192s = SlhDsa._(_p192s, shake: false, sha2Category1: false);
-final SlhDsa slhDsaSha2_192f = SlhDsa._(_p192f, shake: false, sha2Category1: false);
-final SlhDsa slhDsaSha2_256s = SlhDsa._(_p256s, shake: false, sha2Category1: false);
-final SlhDsa slhDsaSha2_256f = SlhDsa._(_p256f, shake: false, sha2Category1: false);
-final SlhDsa slhDsaShake_128s = SlhDsa._(_p128s, shake: true, sha2Category1: false);
-final SlhDsa slhDsaShake_128f = SlhDsa._(_p128f, shake: true, sha2Category1: false);
-final SlhDsa slhDsaShake_192s = SlhDsa._(_p192s, shake: true, sha2Category1: false);
-final SlhDsa slhDsaShake_192f = SlhDsa._(_p192f, shake: true, sha2Category1: false);
-final SlhDsa slhDsaShake_256s = SlhDsa._(_p256s, shake: true, sha2Category1: false);
-final SlhDsa slhDsaShake_256f = SlhDsa._(_p256f, shake: true, sha2Category1: false);
+final SlhDsa slhDsaSha2_128s =
+    SlhDsa._(_p128s, shake: false, sha2Category1: true);
+final SlhDsa slhDsaSha2_128f =
+    SlhDsa._(_p128f, shake: false, sha2Category1: true);
+final SlhDsa slhDsaSha2_192s =
+    SlhDsa._(_p192s, shake: false, sha2Category1: false);
+final SlhDsa slhDsaSha2_192f =
+    SlhDsa._(_p192f, shake: false, sha2Category1: false);
+final SlhDsa slhDsaSha2_256s =
+    SlhDsa._(_p256s, shake: false, sha2Category1: false);
+final SlhDsa slhDsaSha2_256f =
+    SlhDsa._(_p256f, shake: false, sha2Category1: false);
+final SlhDsa slhDsaShake_128s =
+    SlhDsa._(_p128s, shake: true, sha2Category1: false);
+final SlhDsa slhDsaShake_128f =
+    SlhDsa._(_p128f, shake: true, sha2Category1: false);
+final SlhDsa slhDsaShake_192s =
+    SlhDsa._(_p192s, shake: true, sha2Category1: false);
+final SlhDsa slhDsaShake_192f =
+    SlhDsa._(_p192f, shake: true, sha2Category1: false);
+final SlhDsa slhDsaShake_256s =
+    SlhDsa._(_p256s, shake: true, sha2Category1: false);
+final SlhDsa slhDsaShake_256f =
+    SlhDsa._(_p256f, shake: true, sha2Category1: false);

@@ -19,12 +19,12 @@ void main() {
       expect(
         bytesToHex(sha3_384([Uint8List(0)])),
         '0c63a75b845e4f7d01107d852e4c2485c51a50aaaa94fc61995e71bbee983a2a'
-            'c3713831264adb47fb6bd1e058d5f004',
+        'c3713831264adb47fb6bd1e058d5f004',
       );
       expect(
         bytesToHex(sha3_512([Uint8List(0)])),
         'a69f73cca23a9ac5c8b567dc185a756e97c982164fe25859e0d1dcc1475c80a6'
-            '15b2123af1f5f94c11e3e9402c3ac558f500199d95b6d3e301758586281dcd26',
+        '15b2123af1f5f94c11e3e9402c3ac558f500199d95b6d3e301758586281dcd26',
       );
     });
     test('short message known answer', () {
@@ -91,8 +91,10 @@ void main() {
 
   group('utils', () {
     test('concatBytes / xorBytes / bytesEqual', () {
-      expect(concatBytes([hexToBytes('0102'), hexToBytes('03')]), hexToBytes('010203'));
-      expect(xorBytes(hexToBytes('ff00'), hexToBytes('0f0f')), hexToBytes('f00f'));
+      expect(concatBytes([hexToBytes('0102'), hexToBytes('03')]),
+          hexToBytes('010203'));
+      expect(
+          xorBytes(hexToBytes('ff00'), hexToBytes('0f0f')), hexToBytes('f00f'));
       expect(bytesEqual(hexToBytes('aa'), hexToBytes('aa')), isTrue);
       expect(bytesEqual(hexToBytes('aa'), hexToBytes('ab')), isFalse);
     });
