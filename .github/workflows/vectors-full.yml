@@ -3,6 +3,13 @@ name: Full vectors
 # Weekly sweep over the COMPLETE upstream vector sets (no committed trim).
 # Proves the trimmed vectors/ directory is never silently lossy: the full
 # upstream files pass both twins exactly like the committed ones.
+#
+# Split into parallel jobs: the full SLH-DSA suite is the slowest path in the
+# repo (s-variant signing is minutes per case in pure JS — measured at ~2.5h
+# locally for the untrimmed sigGen sets), far past any single-job budget.
+# Each job fetches its own copy of the full vectors (fetch is cheap; the
+# fetch writes the .full-sweep marker that flips the suites' count pins from
+# exact trims to floors).
 
 on:
   schedule:
@@ -11,7 +18,64 @@ on:
   workflow_dispatch:
 
 jobs:
-  full-vectors:
+  ts-full-slh-dsa:
+    name: TS full vectors (SLH-DSA)
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: npm ci
+        run: npm ci
+      - name: fetch FULL upstream vectors
+        run: node scripts/fetch-vectors.mjs --full
+      - name: SLH-DSA suite against full vectors
+        working-directory: packages/post-quantum
+        run: npx vitest run test/slh-dsa.test.ts --sequence.shuffle
+
+  ts-full-rest:
+    name: TS full vectors (ML-KEM, ML-DSA, hashes, Falcon)
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: npm ci
+        run: npm ci
+      - name: fetch FULL upstream vectors
+        run: node scripts/fetch-vectors.mjs --full
+      # Every suite except the SLH-DSA one above; the two fast ACVP files
+      # grow under --full but their suites stay well inside this budget.
+      - name: remaining TS suites against full vectors
+        working-directory: packages/post-quantum
+        run: npx vitest run --exclude 'test/slh-dsa.test.ts' --sequence.shuffle
+
+  dart-full:
+    name: Dart full vectors
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dart-lang/setup-dart@v1
+        with:
+          sdk: stable
+      - name: dart pub get
+        working-directory: packages/post_quantum_cryptography
+        run: dart pub get
+      - name: fetch FULL upstream vectors
+        run: node scripts/fetch-vectors.mjs --full
+      - name: Dart suite against full vectors
+        working-directory: packages/post_quantum_cryptography
+        run: dart test --test-randomize-ordering-seed=random
+
+  cross-full:
+    name: Cross-language differential (full vectors)
     runs-on: ubuntu-latest
     timeout-minutes: 120
     steps:
@@ -30,11 +94,5 @@ jobs:
         run: dart pub get
       - name: fetch FULL upstream vectors
         run: node scripts/fetch-vectors.mjs --full
-      - name: TS suite against full vectors
-        working-directory: packages/post-quantum
-        run: npm test
-      - name: Dart suite against full vectors
-        working-directory: packages/post_quantum_cryptography
-        run: dart test --test-randomize-ordering-seed=random
       - name: cross-language differential
         run: node scripts/cross-check.mjs

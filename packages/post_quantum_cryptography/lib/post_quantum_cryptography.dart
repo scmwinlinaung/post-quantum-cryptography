@@ -13,8 +13,9 @@
 ///   `sha512`, `hmac`
 /// - **SLH-DSA** (FIPS 205, ex-SPHINCS+): `slhDsaSha2_128s` …
 ///   `slhDsaShake_256f` (all 12 parameter sets)
-/// - Coming in later releases: **Falcon** in v0.3.0, ML-KEM + P-256/P-384
-///   hybrids in v0.4.0
+/// - **Falcon** (round 3, FN-DSA candidate): `falcon512`, `falcon1024`,
+///   `falcon512Padded`, `falcon1024Padded`
+/// - Coming in later releases: ML-KEM + P-256/P-384 hybrids in v0.4.0
 ///
 /// The same algorithms ship as an identical TypeScript API in the npm
 /// package `@winlinaung/post-quantum`; both implementations are validated
@@ -26,6 +27,7 @@
 /// before using this in production.
 library;
 
+export 'src/falcon.dart';
 export 'src/hashes/sha2.dart';
 export 'src/hashes/sha3.dart';
 export 'src/hashes/shake.dart';

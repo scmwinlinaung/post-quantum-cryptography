@@ -1,8 +1,8 @@
 // Keccak-f[1600] sponge and the FIPS 202 primitives SHA3-256/384/512 and
 // SHAKE128/256 — owned pure-TypeScript implementation, a line-for-line twin
-// of the Dart package's lib/src/hashes/keccak.dart (which is itself verified
-// against the NIST CAVP known-answer tests and byte-differential-checked
-// against @noble/hashes).
+// of the Dart package's lib/src/hashes/keccak.dart (both are verified against
+// the NIST CAVP known-answer tests and pinned to each other by the
+// cross-language sweep).
 //
 // The public surface is call-compatible with the noble hashes API this
 // package used previously (`.create()`, `.update()`, `.digest()`, `.xofInto()`,

@@ -185,6 +185,52 @@ for (let i = 0; i < N; i++) {
   expectBytes('slh hedged sign', () => inst.sign(msg, kp.secretKey), inst.lengths.signature);
 }
 
+// --- Falcon invariants (single pass on 512; 1024 differs only in parameters --
+// and is probed keygen-free below). Compact signatures are VARIABLE length:
+// any garbage up to the parameter-set maximum folds to false (never throws),
+// while padded signatures are FIXED length — wrong length throws (API misuse),
+// same-length garbage folds false. Both conventions are cross-language pinned
+// in scripts/cross-check.mjs (okGarbage) and the M6 suites.
+{
+  const inst = ts.falcon512;
+  const padded = ts.falcon512padded;
+  const kp = inst.keygen(garbage(inst.lengths.seed));
+  checks++;
+  if (kp.publicKey.length !== inst.lengths.publicKey) fail('falcon pk length');
+  const msg = garbage(Math.floor(rand() * 200));
+  const sig = inst.sign(msg, kp.secretKey);
+  checks++;
+  if (sig.length > inst.lengths.signature) fail(`falcon sig length ${sig.length}`);
+  checks++;
+  if (inst.verify(garbage(sig.length), msg, kp.publicKey) !== false) fail('falcon garbage sig verified true');
+  checks++;
+  if (inst.verify(sig.subarray(0, sig.length - 1), msg, kp.publicKey) !== false) fail('falcon truncated sig verified true');
+  checks++;
+  if (inst.verify(sig, garbage(40), kp.publicKey) !== false) fail('falcon wrong msg verified true');
+  checks++;
+  if (inst.verify(garbage(inst.lengths.signature + 1), msg, kp.publicKey) !== false) fail('falcon oversize sig verified true');
+  // Padded: fixed length; wrong length throws, same-length garbage folds false.
+  const psig = padded.sign(msg, kp.secretKey);
+  checks++;
+  if (psig.length !== padded.lengths.signature) fail('falcon padded sig length');
+  checks++;
+  if (padded.verify(garbage(psig.length), msg, kp.publicKey) !== false) fail('falcon padded garbage verified true');
+  expectThrow('falcon padded sig short', () => padded.verify(psig.subarray(0, psig.length - 1), msg, kp.publicKey));
+  expectThrow('falcon sk short', () => inst.sign(msg, garbage(kp.secretKey.length - 1)));
+  expectThrow('falcon pk short', () => inst.verify(sig, msg, garbage(kp.publicKey.length - 1)));
+  expectThrow('falcon seed short', () => inst.keygen(garbage(inst.lengths.seed - 1)));
+  // Hedged (fresh entropy) also lands within the compact maximum.
+  checks++;
+  const hedged = inst.sign(msg, kp.secretKey);
+  if (hedged.length === 0 || hedged.length > inst.lengths.signature) fail('falcon hedged sig length');
+  // 1024 probes without paying a Falcon-1024 keygen: garbage pk of the correct
+  // length never crashes verify; padded wrong-length still throws.
+  checks++;
+  if (ts.falcon1024.verify(garbage(700), garbage(50), garbage(1793)) !== false) fail('falcon1024 garbage pk verified true');
+  expectThrow('falcon1024 pk short', () => ts.falcon1024.verify(garbage(700), garbage(50), garbage(1792)));
+  expectThrow('falcon1024 padded sig short', () => ts.falcon1024padded.verify(garbage(1279), garbage(50), garbage(1793)));
+}
+
 // --- Phase B: cross-platform implicit-rejection differential ------------------
 const DIFF_PER_SET = 8;
 const diffCases = [];

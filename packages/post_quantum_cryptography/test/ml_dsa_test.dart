@@ -22,6 +22,9 @@ final vectorsExist =
     File('${vectorsDir.path}/ml-dsa-keygen.json').existsSync() &&
         File('${vectorsDir.path}/ml-dsa-siggen.json').existsSync() &&
         File('${vectorsDir.path}/ml-dsa-sigver.json').existsSync();
+// Set by scripts/fetch-vectors.mjs --full (weekly sweep): exact-trim count
+// pins below hold as floors instead.
+final fullSweep = File('${vectorsDir.path}/.full-sweep').existsSync();
 
 final dsaSet = <String, MlDsa>{
   'ML-DSA-44': mlDsa44,
@@ -90,10 +93,16 @@ void main() {
         if (c['raw'] as bool) internalCount++;
         if (!(c['det'] as bool)) hedgedCount++;
       }
-      // Trim kept one hedged group per set: never silently skip the hedged path.
-      expect(hedgedCount, 45,
-          reason: 'one hedged group per set = 15 tests x 3');
-      expect(internalCount, 45);
+      // Trim kept one hedged group per set: never silently skip the hedged
+      // path. (A --full sweep keeps every hedged group — pins hold as floors.)
+      if (fullSweep) {
+        expect(hedgedCount, greaterThanOrEqualTo(45));
+        expect(internalCount, greaterThanOrEqualTo(45));
+      } else {
+        expect(hedgedCount, 45,
+            reason: 'one hedged group per set = 15 tests x 3');
+        expect(internalCount, 45);
+      }
     },
         skip: vectorsExist ? null : 'vectors missing',
         timeout: const Timeout(Duration(minutes: 5)));

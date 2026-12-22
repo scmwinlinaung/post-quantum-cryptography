@@ -163,6 +163,38 @@ void main() {
         null,
         slhDsaShake_256f.signatureLength,
       ],
+      'falcon-512': [
+        falcon512.seedLength,
+        falcon512.publicKeyLength,
+        falcon512.secretKeyLength,
+        null,
+        null,
+        falcon512.signatureLength,
+      ],
+      'falcon-1024': [
+        falcon1024.seedLength,
+        falcon1024.publicKeyLength,
+        falcon1024.secretKeyLength,
+        null,
+        null,
+        falcon1024.signatureLength,
+      ],
+      'falcon-padded-512': [
+        falcon512Padded.seedLength,
+        falcon512Padded.publicKeyLength,
+        falcon512Padded.secretKeyLength,
+        null,
+        null,
+        falcon512Padded.signatureLength,
+      ],
+      'falcon-padded-1024': [
+        falcon1024Padded.seedLength,
+        falcon1024Padded.publicKeyLength,
+        falcon1024Padded.secretKeyLength,
+        null,
+        null,
+        falcon1024Padded.signatureLength,
+      ],
     };
     for (final row in algorithms.where((a) => a.implemented)) {
       final lengths = live[row.name];
@@ -182,10 +214,10 @@ void main() {
     }
   });
 
-  test('registry covers exactly the v0.2.0 scope (20 rows)', () {
-    expect(algorithms.length, equals(20));
+  test('registry covers exactly the v0.3.0 scope (24 rows)', () {
+    expect(algorithms.length, equals(24));
     expect(algorithms.every((a) => a.implemented), true,
-        reason: 'v0.2.0 ships only fully validated rows');
+        reason: 'only fully validated rows ship');
     expect(
       algorithms.map((a) => a.name).toSet(),
       equals({
@@ -209,6 +241,10 @@ void main() {
         'slh-dsa-shake-192f',
         'slh-dsa-shake-256s',
         'slh-dsa-shake-256f',
+        'falcon-512',
+        'falcon-1024',
+        'falcon-padded-512',
+        'falcon-padded-1024',
       }),
     );
   });

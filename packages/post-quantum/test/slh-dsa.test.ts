@@ -29,6 +29,9 @@ import { algorithms } from '../src/registry.js';
 import { bytesToHex, hexToBytes, randomBytes } from '../src/utils.js';
 
 const VECTORS = resolve(import.meta.dirname, '../../../vectors/acvp');
+// Set by scripts/fetch-vectors.mjs --full (weekly sweep): exact-trim count
+// pins below hold as floors instead.
+const FULL = existsSync(resolve(VECTORS, '.full-sweep'));
 const SLH: Record<string, SlhDsa> = {
   'SLH-DSA-SHA2-128s': slh_dsa_sha2_128s,
   'SLH-DSA-SHA2-128f': slh_dsa_sha2_128f,
@@ -103,7 +106,12 @@ describe('SLH-DSA ACVP vectors', () => {
     it(`sigGen ${set}: byte-exact (det + hedged via rnd; internal + external)`, { timeout: set.endsWith('s') ? SLOW : FAST }, () => {
       const cases = JSON.parse(readFileSync(resolve(VECTORS, 'slh-dsa-siggen.json'), 'utf8')) as any[];
       const own = cases.filter((c) => c.set === set);
-      expect(own.length, 'trim kept 7 cases per set').toBe(7);
+      // Trim kept 7 cases per set; a --full sweep keeps every consumed group.
+      if (FULL) {
+        expect(own.length, 'full sweep keeps at least the trim').toBeGreaterThanOrEqual(7);
+      } else {
+        expect(own.length, 'trim kept 7 cases per set').toBe(7);
+      }
       let hedged = 0;
       let internal = 0;
       for (const c of own) {
@@ -120,8 +128,13 @@ describe('SLH-DSA ACVP vectors', () => {
         if (c.raw) internal++;
         if (!c.det) hedged++;
       }
-      expect(internal, 'internal-interface cases per set').toBe(5);
-      expect(hedged, 'hedged cases per set').toBe(2);
+      if (FULL) {
+        expect(internal, 'internal-interface cases per set').toBeGreaterThanOrEqual(5);
+        expect(hedged, 'hedged cases per set').toBeGreaterThanOrEqual(2);
+      } else {
+        expect(internal, 'internal-interface cases per set').toBe(5);
+        expect(hedged, 'hedged cases per set').toBe(2);
+      }
     });
   }
 
@@ -129,7 +142,11 @@ describe('SLH-DSA ACVP vectors', () => {
     it(`sigVer ${set}: adversarial failures agree with ACVP`, { timeout: set.endsWith('s') ? SLOW : FAST }, () => {
       const cases = JSON.parse(readFileSync(resolve(VECTORS, 'slh-dsa-sigver.json'), 'utf8')) as any[];
       const own = cases.filter((c) => c.set === set);
-      expect(own.length, 'trim kept 5 cases per set').toBe(5);
+      if (FULL) {
+        expect(own.length, 'full sweep keeps at least the trim').toBeGreaterThanOrEqual(5);
+      } else {
+        expect(own.length, 'trim kept 5 cases per set').toBe(5);
+      }
       let valid = 0;
       for (const c of own) {
         const inst = SLH[c.set]!;
@@ -141,7 +158,11 @@ describe('SLH-DSA ACVP vectors', () => {
         expect(got, `${c.set} ${c.reason ?? ''}`).toBe(c.pass);
         if (c.pass) valid++;
       }
-      expect(valid).toBe(2); // trim keeps 2 valid + 3 adversarial per set
+      if (FULL) {
+        expect(valid).toBeGreaterThanOrEqual(2);
+      } else {
+        expect(valid).toBe(2); // trim keeps 2 valid + 3 adversarial per set
+      }
     });
   }
 });

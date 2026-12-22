@@ -1,5 +1,41 @@
 # Changelog
 
+## 0.3.0
+
+- **Falcon signatures (round 3)** — all four parameter sets: `falcon512`,
+  `falcon1024` (compact, variable-length signatures ≤ 666/1280 bytes) and
+  `falcon512Padded`, `falcon1024Padded` (fixed-length 666/1280-byte
+  signatures, PQClean-compatible). `keygen([seed])`, `getPublicKey`,
+  `sign` (hedged by default), `verify`, `seal`/`open` attached containers,
+  `signatureLength` (padded = fixed length, compact = parameter-set
+  maximum). Falcon has no context input by design — the API shape rejects
+  one rather than ignoring it. Scope: Falcon round 3 as submitted to NIST;
+  FN-DSA (FIPS 206) is not yet final.
+- **Validation evidence for Falcon**: 200 official round-3 KAT cases
+  (100+100 per set) byte-exact for keygen AND sign — sign reproduces the
+  official attached signatures through a pure-Dart port of the submission's
+  AES256-CTR DRBG (katrng.c), so the whole KAT protocol runs without any
+  external code; PQClean padded NISTKATs (4, including the padded
+  resampling/retry path); Algorand Deterministic-Falcon KATs (32+16); every
+  float-constant table machine-verified bit-for-bit (u64 patterns) against
+  the reference `fpr.h`/`fpr.c`, sha256-pinned to the NIST round-3 archive;
+  ≥100 fresh-entropy roundtrips per set; decode/re-encode idempotence over
+  all 204 vector signatures + 48 deterministic lines.
+- **Cross-language**: the TypeScript twin ships the same four sets in the
+  same release; a 45-case live differential (including Falcon-1024 keygen —
+  the implementation-defined NTRU solve — agreeing on identical seeds) plus
+  committed golden Falcon chains pin the twins byte-for-byte.
+- Registry: 24 rows (20 → 24), parity-gated against the TypeScript twin;
+  weekly full-vector sweep now runs untrimmed upstream ACVP sets
+  (`--full`), with suite count pins holding as floors during that sweep.
+- **README rewrite**: a Highlights section, a systematic API reference,
+  a documented failure-mode contract (what throws vs what returns false vs
+  implicit rejection), a TypeScript-twin interop guide with a name-mapping
+  table, an FAQ, and the NIST IR 8547 transition timeline (classical
+  algorithms deprecated after 2030, disallowed after 2035) in the
+  motivation section.
+- Zero dependencies (unchanged — the Dart package has never had any).
+
 ## 0.2.4
 
 - **Pub score polish (140 → 160):** the pubspec `description` had crept to

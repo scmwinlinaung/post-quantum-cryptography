@@ -18,6 +18,9 @@ import { algorithms } from '../src/registry.js';
 import { bytesToHex, hexToBytes, randomBytes } from '../src/utils.js';
 
 const VECTORS = resolve(import.meta.dirname, '../../../vectors/acvp');
+// Set by scripts/fetch-vectors.mjs --full (weekly sweep): exact-trim count
+// pins below hold as floors instead.
+const FULL = existsSync(resolve(VECTORS, '.full-sweep'));
 const DSAS: Record<string, MlDsa> = {
   'ML-DSA-44': ml_dsa44,
   'ML-DSA-65': ml_dsa65,
@@ -62,9 +65,15 @@ describe('ML-DSA ACVP vectors', () => {
       if (c.raw) internalCount++;
       if (!c.det) hedgedCount++;
     }
-    // Trim kept one hedged group per set: never silently skip the hedged path.
-    expect(hedgedCount).toBe(45); // one hedged group per set = 15 tests x 3
-    expect(internalCount).toBe(45);
+    // Trim kept one hedged group per set: never silently skip the hedged
+    // path. (A --full sweep keeps every hedged group — pins hold as floors.)
+    if (FULL) {
+      expect(hedgedCount).toBeGreaterThanOrEqual(45);
+      expect(internalCount).toBeGreaterThanOrEqual(45);
+    } else {
+      expect(hedgedCount).toBe(45); // one hedged group per set = 15 tests x 3
+      expect(internalCount).toBe(45);
+    }
   });
 
   it('sigVer: 90 cases incl. adversarial failures pass=false', () => {

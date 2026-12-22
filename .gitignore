@@ -12,6 +12,9 @@ packages/*/pubspec.lock
 # Build artifacts
 *.tsbuildinfo
 
+# Ephemeral marker from scripts/fetch-vectors.mjs --full (weekly sweep only)
+vectors/acvp/.full-sweep
+
 # OS
 .DS_Store
 

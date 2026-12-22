@@ -1,5 +1,51 @@
 # Changelog
 
+## 0.3.0
+
+- **Falcon signatures (round 3)** — all four parameter sets: `falcon512`,
+  `falcon1024` (compact, variable-length signatures ≤ 666/1280 bytes) and
+  `falcon512padded`, `falcon1024padded` (fixed-length 666/1280-byte
+  signatures, PQClean-compatible). Keygen (48-byte seed), getPublicKey,
+  sign (hedged by default), verify, `attached.seal`/`open`, plus the
+  registry's `lengths.signature` convention (padded = fixed length,
+  compact = parameter-set maximum). Falcon has no context input by design —
+  a `context` option is rejected rather than ignored. Scope: Falcon round 3
+  as submitted to NIST; FN-DSA (FIPS 206) is not yet final.
+- **Validation evidence for Falcon**: 200 official round-3 KAT cases
+  (100+100 per set) byte-exact for keygen AND sign — sign reproduces the
+  official attached signatures through a pure-TypeScript port of the
+  submission's AES256-CTR DRBG (katrng.c), so the whole KAT protocol runs
+  without any external code; PQClean padded NISTKATs (4, including the
+  padded resampling/retry path); Algorand Deterministic-Falcon KATs
+  (32+16); every float-constant table machine-verified bit-for-bit (u64
+  patterns) against the reference `fpr.h`/`fpr.c`, sha256-pinned to the
+  NIST round-3 archive; ≥100 fresh-entropy roundtrips per set;
+  decode/re-encode idempotence over all 204 vector signatures + 48
+  deterministic lines.
+- **Cross-language**: the Dart twin ships the same four sets in the same
+  release; a 45-case live differential (including Falcon-1024 keygen — the
+  implementation-defined NTRU solve — agreeing on identical seeds) plus
+  committed golden Falcon chains pin the twins byte-for-byte.
+- **Zero dependencies — now including devDependencies.** `@noble/hashes`
+  was removed; the hash gate now runs against the committed NIST CAVP
+  ShortMsgKATs and ACVP SHA-2/HMAC AFT vectors (fetch-time sanity
+  recomputes every AFT case with node:crypto), with structural
+  self-consistency (streaming == one-shot at every chunk split, clone ==
+  uninterrupted, HMAC vs the RFC definition inlined) replacing the noble
+  differential. The package has no third-party code paths at build, test,
+  or runtime.
+- Playground: all four Falcon parameter sets are playable (signs in
+  milliseconds); size table rows come from the registry.
+- Registry: 24 rows (20 → 24), parity-gated against the Dart twin; weekly
+  full-vector sweep now runs untrimmed upstream ACVP sets (`--full`), with
+  suite count pins holding as floors during that sweep.
+- **README rewrite**: a Highlights section, a systematic API reference,
+  a documented failure-mode contract (what throws vs what returns false vs
+  implicit rejection), a migration guide for noble-style APIs (same
+  instance/method names), a TypeScript-twin interop table, an FAQ, and the
+  NIST IR 8547 transition timeline (classical algorithms deprecated after
+  2030, disallowed after 2035) in the motivation section.
+
 ## 0.2.3
 
 - **Marketing GIF in the README** — the web playground playing the full

@@ -18,7 +18,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
 const CHECK = process.argv.includes('--check');
-const VERSION = '0.2.0';
+const VERSION = '0.3.0';
 const OUT = join(ROOT, 'vectors', 'cross-language', `golden-v${VERSION}.json`);
 
 execSync('npm run build', { cwd: join(ROOT, 'packages', 'post-quantum'), stdio: 'inherit' });
@@ -158,6 +158,57 @@ for (const [set, slh] of [
     hmacSha256: hex(ts.hmac(ts.sha256, key, msg)),
     hmacSha512: hex(ts.hmac(ts.sha512, key, msg)),
   });
+}
+
+// --- Falcon: KAT keys -> det sign -> fixed-rnd sign -> verify ----------------
+// pk/sk come straight from vector 0 of each official round-3 KAT file (they
+// equal keygen(DRBG(seed)): the package suites re-derive them from the same
+// seed through their katrng ports, so the golden chain is pinned without
+// embedding a DRBG in this script). Signatures are computed live by the TS
+// twin: `extraEntropy: false` (Deterministic Falcon) and a fixed formula
+// `random` hook. Padded cases pin the padded derivations against the same
+// (identical) keys.
+{
+  const falconKat = (file) => {
+    const src = readFileSync(join(ROOT, 'vectors', 'falcon', file), 'utf8');
+    const field = (k) => src.match(new RegExp(`^${k} = ([0-9a-fA-F]+)$`, 'm'))[1].toLowerCase();
+    return { seed: field('seed'), pk: field('pk'), sk: field('sk') };
+  };
+  const msgHex = '46616c636f6e2120010203'; // "Falcon!" + framing bytes
+  const msg = h2b(msgHex);
+  const rndHook = (n) =>
+    Uint8Array.from({ length: n }, (_, i) => (i * 7 + 0xca) & 0xff);
+  for (const [set, inst, katFile] of [
+    ['falcon-512', ts.falcon512, 'round3/falcon512-KAT.rsp'],
+    ['falcon-1024', ts.falcon1024, 'round3/falcon1024-KAT.rsp'],
+  ]) {
+    const { seed, pk, sk } = falconKat(katFile);
+    const sigDet = inst.sign(msg, h2b(sk), { extraEntropy: false });
+    const sigRnd = inst.sign(msg, h2b(sk), { random: rndHook });
+    add(`${set}-chain`, 'falcon-chain', { set, seed, msg: msgHex }, {
+      pk,
+      sk,
+      sigDet: hex(sigDet),
+      sigRnd: hex(sigRnd),
+      okDet: `${inst.verify(sigDet, msg, h2b(pk))}`,
+      okRnd: `${inst.verify(sigRnd, msg, h2b(pk))}`,
+    });
+  }
+  for (const [set, inst, katFile] of [
+    ['falcon-padded-512', ts.falcon512padded, 'round3/falcon512-KAT.rsp'],
+    ['falcon-padded-1024', ts.falcon1024padded, 'round3/falcon1024-KAT.rsp'],
+  ]) {
+    // Padded keys are identical to compact: sign the compact KAT key.
+    const { seed, pk, sk } = falconKat(katFile);
+    const sigDet = inst.sign(msg, h2b(sk), { extraEntropy: false });
+    const sigRnd = inst.sign(msg, h2b(sk), { random: rndHook });
+    add(`${set}-chain`, 'falcon-chain', { set, seed, msg: msgHex }, {
+      sigDet: hex(sigDet),
+      sigRnd: hex(sigRnd),
+      okDet: `${inst.verify(sigDet, msg, h2b(pk))}`,
+      okRnd: `${inst.verify(sigRnd, msg, h2b(pk))}`,
+    });
+  }
 }
 
 const doc = {

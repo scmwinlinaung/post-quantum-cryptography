@@ -1,5 +1,5 @@
 // Cross-language golden pins: both twins assert byte equality against the
-// SAME committed fixture (vectors/cross-language/golden-v0.2.0.json), so they
+// SAME committed fixture (vectors/cross-language/golden-v0.3.0.json), so they
 // stay pinned together even if a toolchain breaks. The canary proves the
 // comparison detects a corrupted value (the harness can fail).
 
@@ -22,10 +22,15 @@ import {
   sha256,
   sha512,
   hmac,
+  falcon512,
+  falcon1024,
+  falcon512padded,
+  falcon1024padded,
 } from '../src/index.js';
 import { bytesToHex, hexToBytes } from '../src/utils.js';
+import { aes256CtrDrbg } from './drbg.js';
 
-const GOLDEN = resolve(import.meta.dirname, '../../../vectors/cross-language/golden-v0.2.0.json');
+const GOLDEN = resolve(import.meta.dirname, '../../../vectors/cross-language/golden-v0.3.0.json');
 const goldenExists = existsSync(GOLDEN);
 
 type GoldenCase = {
@@ -50,6 +55,12 @@ const DSAS: Record<string, typeof ml_dsa65> = {
 const SLHS: Record<string, typeof slh_dsa_shake_128f> = {
   'SLH-DSA-SHA2-128f': slh_dsa_sha2_128f,
   'SLH-DSA-SHAKE-128f': slh_dsa_shake_128f,
+};
+const FALCONS: Record<string, typeof falcon1024> = {
+  'falcon-512': falcon512,
+  'falcon-1024': falcon1024,
+  'falcon-padded-512': falcon512padded,
+  'falcon-padded-1024': falcon1024padded,
 };
 
 // Recomputes a golden case's outputs with the TS twin; the returned field
@@ -133,6 +144,28 @@ function computeCase(c: GoldenCase): Record<string, string> {
         okRnd: `${slh.verify(sigRnd, msg, kp.publicKey, { context: ctx })}`,
       };
     }
+    case 'falcon-chain': {
+      const inst = FALCONS[input.set as string]!;
+      // Keys: DRBG(seed) → keygen, mirroring the round-3 KAT protocol —
+      // byte-identical to the fixture's KAT-sourced pk/sk.
+      const realSeed = aes256CtrDrbg(hexToBytes(input.seed as string))(48);
+      const kp = inst.keygen(realSeed);
+      const msg = hexToBytes(input.msg as string);
+      // The gen script's random hook draws (i * 7 + 0xca) & 0xff per byte;
+      // this must match on both sides — any divergence fails the pin loudly.
+      const rndHook = (n: number): Uint8Array =>
+        Uint8Array.from({ length: n }, (_, i) => (i * 7 + 0xca) & 0xff);
+      const sigDet = inst.sign(msg, kp.secretKey, { extraEntropy: false });
+      const sigRnd = inst.sign(msg, kp.secretKey, { random: rndHook });
+      return {
+        pk: bytesToHex(kp.publicKey),
+        sk: bytesToHex(kp.secretKey),
+        sigDet: bytesToHex(sigDet),
+        sigRnd: bytesToHex(sigRnd),
+        okDet: `${inst.verify(sigDet, msg, kp.publicKey)}`,
+        okRnd: `${inst.verify(sigRnd, msg, kp.publicKey)}`,
+      };
+    }
     case 'hash-stream': {
       const chunks = (input.chunks as string[]).map((h) => hexToBytes(h));
       let len = 0;
@@ -165,7 +198,7 @@ function computeCase(c: GoldenCase): Record<string, string> {
 
 describe('cross-language golden pins (TS side)', () => {
   it('golden fixture exists', () => {
-    expect(goldenExists, 'commit vectors/cross-language/golden-v0.2.0.json (scripts/gen-golden.mjs)').toBe(true);
+    expect(goldenExists, 'commit vectors/cross-language/golden-v0.3.0.json (scripts/gen-golden.mjs)').toBe(true);
   });
 
   it('every case recomputes byte-exact', { timeout: 300_000 }, () => {

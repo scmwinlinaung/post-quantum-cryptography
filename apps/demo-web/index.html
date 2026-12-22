@@ -63,6 +63,8 @@
           deterministic mode reproduces the exact same signature bytes.
           SLH-DSA (stateless hash-based) f-variants are playable too — the
           s-variants sign in minutes in pure JS and are omitted here.
+          Falcon (lattice, compact + padded) signs in milliseconds; its
+          compact signatures vary in length up to the listed maximum.
           Tampering flips one bit — verification must fail.
         </p>
         <div class="controls">
@@ -78,6 +80,12 @@
                 <option value="slh-dsa-shake-128f">SLH-DSA-SHAKE-128f (slow, ~5 s)</option>
                 <option value="slh-dsa-shake-192f">SLH-DSA-SHAKE-192f (slow, ~8 s)</option>
                 <option value="slh-dsa-shake-256f">SLH-DSA-SHAKE-256f (slowest, ~16 s)</option>
+              </optgroup>
+              <optgroup label="Falcon (round 3, lattice)">
+                <option value="falcon-512">Falcon-512</option>
+                <option value="falcon-1024">Falcon-1024</option>
+                <option value="falcon-padded-512">Falcon-512 (padded)</option>
+                <option value="falcon-padded-1024">Falcon-1024 (padded)</option>
               </optgroup>
             </select>
           </label>

@@ -9,12 +9,19 @@
 //   FIPS 202 primitives (sha3_*, shake*) are exported too — the algorithms
 //   above are built on them and the Dart twin exports its own as well.
 
-export * from './utils.js';
-export * from './hash.js';
-export * from './sha2.js';
-export * from './ml-kem.js';
-export * from './ml-dsa.js';
-export * from './slh-dsa.js';
-export * from './hybrid.js';
-export { x25519 } from './ec/x25519.js';
-export * from './registry.js';
+export * from "./utils.js";
+export * from "./hash.js";
+export * from "./sha2.js";
+export * from "./ml-kem.js";
+export * from "./ml-dsa.js";
+export * from "./slh-dsa.js";
+export * from "./hybrid.js";
+export { x25519 } from "./ec/x25519.js";
+export {
+  falcon512,
+  falcon512padded,
+  falcon1024,
+  falcon1024padded,
+} from "./falcon.js";
+export type { FalconSigOpts, FalconInstance } from "./falcon.js";
+export * from "./registry.js";

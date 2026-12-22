@@ -17,11 +17,12 @@ identical across both languages by CI.
 | --- | --- | --- |
 | KEM | ML-KEM-512 / 768 / 1024 | FIPS 203 |
 | KEM | ML-KEM-768 + X25519 (X-Wing) | X-Wing draft |
-| KEM | ML-KEM-768 + P-256, ML-KEM-1024 + P-384 | CG draft |
+| KEM | ML-KEM-768 + P-256, ML-KEM-1024 + P-384 *(planned — v0.4.0)* | CG draft |
 | Signature | ML-DSA-44 / 65 / 87 | FIPS 204 |
 | Signature | SLH-DSA-SHA2/SHAKE-128f/128s/192f/192s/256f/256s | FIPS 205 |
-| Signature | Falcon-512 / 1024 (+ padded) | Falcon round 3 |
+| Signature | Falcon-512 / 1024 (+ padded variants) | Falcon round 3 (FN-DSA pending FIPS 206) |
 | Hash | SHA3-256/384/512, SHAKE128/256 | FIPS 202 |
+| Hash | SHA-256 / SHA-512 / HMAC | FIPS 180-4 / RFC 2104 |
 
 HQC is intentionally out of scope (draft spec, no settled standard).
 Algorithms ship per release phase as their validation completes; see each
@@ -51,10 +52,10 @@ node scripts/check-registry-parity.mjs
 
 ## Attribution & status
 
-The algorithm implementations are derived from the audited MIT-licensed
+The algorithm implementations are derived from the MIT-licensed
 [noble-post-quantum](https://github.com/paulmillr/noble-post-quantum)
 (portions derived from noble-post-quantum, Copyright (c) 2024 Paul Miller,
-MIT) and pinned against official NIST / Wycheproof / spec vectors.
+MIT) and pinned against official NIST / spec vectors.
 
 **Not constant-time, not independently audited.** See
 [SECURITY.md](SECURITY.md) for the honest caveats and the disclosure

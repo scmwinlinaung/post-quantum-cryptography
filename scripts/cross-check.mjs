@@ -8,11 +8,11 @@
 // Direction 2: JS computes with the TS twin, Dart verifies via
 //              tool/cross_check.dart verify (independent recompute + assert).
 //
-// Coverage: SHA-3/SHAKE hash streams, plus ML-KEM, X25519, X-Wing and ML-DSA
-// keygen/encapsulate/decapsulate/sign/verify ops (vs the TS twin's built
-// dist). Every hash/XOF here is the twin's OWNED implementation (src/hash.ts);
-// its independent pinning against @noble/hashes lives in hashes.test.ts.
-// Deterministic seeds only — failures are reproducible byte-for-byte.
+// Coverage: SHA-3/SHAKE hash streams, plus ML-KEM, X25519, X-Wing, ML-DSA,
+// SLH-DSA and Falcon keygen/encapsulate/decapsulate/sign/verify ops (vs the
+// TS twin's built dist). Every hash/XOF here is the twin's OWNED
+// implementation (src/hash.ts). Deterministic seeds only — failures are
+// reproducible byte-for-byte.
 
 import { execSync, spawnSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -198,6 +198,44 @@ for (const [algo, inst] of Object.entries(SLHS)) {
   });
 }
 
+// Falcon: keygen+sign chain on both security levels (the NTRU solve is the
+// implementation-specific part — twins agreeing on the same seed is the point
+// of these cases), plus sk-driven sign cases on all four parameter sets using
+// the round-3 KAT secret keys (padded sets share the compact keys; signing
+// with the padded instance pins the padded encoding cross-language).
+const FALCONS = {
+  'falcon-512': ts.falcon512,
+  'falcon-1024': ts.falcon1024,
+  'falcon-padded-512': ts.falcon512padded,
+  'falcon-padded-1024': ts.falcon1024padded,
+};
+const falconKatSk = (file) =>
+  readFileSync(join(ROOT, 'vectors', 'falcon', file), 'utf8').match(/^sk = ([0-9a-fA-F]+)$/m)[1].toLowerCase();
+{
+  const katSk = {
+    'falcon-512': falconKatSk('round3/falcon512-KAT.rsp'),
+    'falcon-1024': falconKatSk('round3/falcon1024-KAT.rsp'),
+  };
+  for (const set of ['falcon-512', 'falcon-1024']) {
+    CASES.push({
+      name: `case${n++}-${set}-keygen`,
+      algo: `${set}-keygen`,
+      seed: hex(randomBytes(48)),
+      msg: hex(randomBytes(33)),
+      rnd: hex(randomBytes(48)),
+    });
+  }
+  for (const set of ['falcon-512', 'falcon-1024', 'falcon-padded-512', 'falcon-padded-1024']) {
+    CASES.push({
+      name: `case${n++}-${set}-sign`,
+      algo: `${set}-sign`,
+      sk: katSk[set.replace('padded-', '')],
+      msg: hex(randomBytes(57)),
+      rnd: hex(randomBytes(48)),
+    });
+  }
+}
+
 // --- Compute -----------------------------------------------------------------
 // The TS twin computes each case; inputs are shared verbatim with Dart.
 function tsCompute(c) {
@@ -303,6 +341,43 @@ function tsCompute(c) {
         okBad: `${okBad}`,
       };
     }
+    case 'falcon-512-keygen':
+    case 'falcon-1024-keygen':
+    case 'falcon-512-sign':
+    case 'falcon-1024-sign':
+    case 'falcon-padded-512-sign':
+    case 'falcon-padded-1024-sign': {
+      const inst = FALCONS[c.algo.replace(/-(keygen|sign)$/, '')];
+      let sk;
+      let pk;
+      if (c.sk !== undefined) {
+        sk = Buffer.from(c.sk, 'hex');
+        pk = inst.getPublicKey(sk);
+      } else {
+        const kp = inst.keygen(Buffer.from(c.seed, 'hex'));
+        pk = kp.publicKey;
+        sk = kp.secretKey;
+      }
+      const msg = Buffer.from(c.msg, 'hex');
+      const rnd = Buffer.from(c.rnd, 'hex');
+      const sigRnd = inst.sign(msg, sk, { extraEntropy: rnd });
+      const sig = inst.sign(msg, sk, { extraEntropy: false });
+      const ok = inst.verify(sig, msg, pk);
+      const badSig = Uint8Array.from(sig);
+      badSig[badSig.length >> 1] = badSig[badSig.length >> 1] ^ 0x01;
+      const okBad = inst.verify(badSig, msg, pk);
+      const garbage = new Uint8Array(sig.length).fill(0xa5);
+      const okGarbage = inst.verify(garbage, msg, pk);
+      return {
+        pk: hex(pk),
+        sk: hex(sk),
+        sig: hex(sig),
+        sigRnd: hex(sigRnd),
+        ok: `${ok}`,
+        okBad: `${okBad}`,
+        okGarbage: `${okGarbage}`,
+      };
+    }
     default:
       throw new Error(`unknown algo ${c.algo}`);
   }
@@ -371,7 +446,7 @@ try {
     console.error(`cross-check FAILED: ${mismatches} mismatch(es) — PRNG seed ${SEED}`);
     process.exitCode = 1;
   } else {
-    console.log(`cross-check: ${CASES.length} cases agree in both directions (hashes, ML-KEM, X25519, ML-DSA, X-Wing, SLH-DSA)`);
+    console.log(`cross-check: ${CASES.length} cases agree in both directions (hashes, ML-KEM, X25519, ML-DSA, X-Wing, SLH-DSA, Falcon)`);
   }
 } finally {
   rmSync(tmp, { recursive: true, force: true });

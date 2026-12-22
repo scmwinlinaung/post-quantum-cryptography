@@ -8,19 +8,28 @@
 // The transform walks the zeta table once globally per run (grp = g++): the
 // twist factor is constant per subarray, matching the Kyber/Dilithium
 // reference NTTs where the factor changes per subblock, not per butterfly.
+//
+// Element-generic (M1): Falcon's complex FFT reuses the same audited loop
+// with `{ re, im }` binary64 elements and a complex field; float op order —
+// the determinism contract — is untouched by the element type.
 
-/** Field ops over the coefficient ring (all results canonical mod Q). */
-export type FftField = {
-  add: (a: number, b: number) => number;
-  sub: (a: number, b: number) => number;
-  mul: (a: number, b: number) => number;
+/**
+ * Field ops over the transform's element type (all results canonical):
+ * `number` coefficients mod Q for the CRYSTALS NTTs, `{ re, im }` binary64
+ * pairs for Falcon's complex FFT (M1 widening — the loop shape is
+ * element-agnostic, so both share one audited transform).
+ */
+export type FftField<T = number> = {
+  add: (a: T, b: T) => T;
+  sub: (a: T, b: T) => T;
+  mul: (a: T, b: T) => T;
 };
 
-export type FftOpts = {
+export type FftOpts<T = number> = {
   /** Transform size, a power of two (256 for CRYSTALS). */
   N: number;
-  /** ζ^BitRev(i) table (length N). */
-  roots: Uint16Array<ArrayBuffer> | Int32Array<ArrayBuffer>;
+  /** ζ^BitRev(i) table (length N), or Falcon's remapped complex roots. */
+  roots: readonly T[];
   /** true: forward/decode direction naming as in the CRYSTALS references. */
   dit: boolean;
   /** true flips butterfly orientation vs `dit` (always true here). */
@@ -30,6 +39,9 @@ export type FftOpts = {
   /** Boundary bit-reversal: not used by the CRYSTALS NTTs. */
   brp?: boolean;
 };
+
+/** Mutable array-like container the transform operates on in place. */
+export type FftVec<T> = { length: number; [index: number]: T };
 
 function log2(n: number): number {
   let l = 0;
@@ -45,10 +57,10 @@ export function reverseBits(n: number, bits: number): number {
 }
 
 /** Returns the in-place transform function for the given direction. */
-export function FFTCore(
-  field: FftField,
-  opts: FftOpts
-): <T extends Uint16Array<ArrayBuffer> | Int32Array<ArrayBuffer>>(values: T) => T {
+export function FFTCore<T = number>(
+  field: FftField<T>,
+  opts: FftOpts<T>
+): <V extends FftVec<T>>(values: V) => V {
   const { N, roots, dit, invertButterflies = true, skipStages = 0, brp = false } = opts;
   if (brp) throw new Error('FFTCore: brp is not supported (unused by the CRYSTALS NTTs)');
   if (skipStages !== 0 && skipStages !== 1) {

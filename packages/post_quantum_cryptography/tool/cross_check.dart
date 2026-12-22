@@ -30,6 +30,13 @@
 //   xwing-decap                  (+ ct, sk)            -> ss
 //   slh-dsa-{sha2-128f,sha2-192f,shake-128f}-keygen (+ seed 3n B, msg, ctx, rnd)
 //                                 -> pk, sk, sig (det), sigHedged, ok, okBad
+//   falcon-{512,1024}-keygen     (+ seed 48B, msg, rnd 48B)
+//                                 -> pk, sk, sig (det), sigRnd, ok, okBad, okGarbage
+//   falcon-{512,1024,padded-512,padded-1024}-sign (+ sk, msg, rnd 48B) -> same
+//      (sk-driven: signs the given secret key — the padded cases reuse the
+//      compact round-3 KAT key; rnd feeds the hedged-derive path, so both
+//      signatures are deterministic cross-language; okGarbage pins that a
+//      same-length garbage signature folds to false on both platforms)
 //
 // Hash chunks are absorbed one by one to exercise streaming.
 import 'dart:convert';
@@ -153,6 +160,18 @@ Map<String, String> _compute(Map<String, dynamic> c) {
       return _slhOp(slhDsaSha2_192f, c);
     case 'slh-dsa-shake-128f-keygen':
       return _slhOp(slhDsaShake_128f, c);
+    case 'falcon-512-keygen':
+      return _falconOp(falcon512, c);
+    case 'falcon-1024-keygen':
+      return _falconOp(falcon1024, c);
+    case 'falcon-512-sign':
+      return _falconOp(falcon512, c);
+    case 'falcon-1024-sign':
+      return _falconOp(falcon1024, c);
+    case 'falcon-padded-512-sign':
+      return _falconOp(falcon512Padded, c);
+    case 'falcon-padded-1024-sign':
+      return _falconOp(falcon1024Padded, c);
     default:
       throw ArgumentError('unknown algo $algo');
   }
@@ -267,5 +286,42 @@ Map<String, String> _xwingOp(Map<String, dynamic> c) {
   };
   wipe(kp.publicKey);
   wipe(kp.secretKey);
+  return out;
+}
+
+Map<String, String> _falconOp(Falcon falcon, Map<String, dynamic> c) {
+  final Uint8List sk;
+  final Uint8List pk;
+  if (c['seed'] != null) {
+    final kp = falcon.keygen(_hex(c, 'seed'));
+    pk = kp.publicKey;
+    sk = kp.secretKey;
+  } else {
+    sk = _hex(c, 'sk');
+    pk = falcon.getPublicKey(sk);
+  }
+  final msg = _hex(c, 'msg');
+  final rnd = _hex(c, 'rnd');
+  final sigRnd = falcon.sign(msg, sk, extraEntropy: rnd);
+  final sig = falcon.sign(msg, sk, extraEntropy: false);
+  final ok = falcon.verify(sig, msg, pk);
+  // A flipped signature bit must verify false on both platforms.
+  final badSig = Uint8List.fromList(sig);
+  badSig[badSig.length ~/ 2] = badSig[badSig.length ~/ 2] ^ 0x01;
+  final badOk = falcon.verify(badSig, msg, pk);
+  // Same-length garbage must fold to false (never throw) on both platforms.
+  final garbage = Uint8List(sig.length)..fillRange(0, sig.length, 0xa5);
+  final okGarbage = falcon.verify(garbage, msg, pk);
+  final out = {
+    'pk': bytesToHex(pk),
+    'sk': bytesToHex(sk),
+    'sig': bytesToHex(sig),
+    'sigRnd': bytesToHex(sigRnd),
+    'ok': '$ok',
+    'okBad': '$badOk',
+    'okGarbage': '$okGarbage',
+  };
+  wipe(pk);
+  wipe(sk);
   return out;
 }

@@ -96,6 +96,25 @@ class SlhDsaSigner implements Signer {
       _dsa.verify(sig, msg, publicKey);
 }
 
+class FalconSigner implements Signer {
+  FalconSigner(this._falcon, this.label);
+
+  final Falcon _falcon;
+  @override
+  final String label;
+  @override
+  int get signatureLength => _falcon.signatureLength;
+
+  @override
+  SigKeyPair keygen() => _falcon.keygen();
+  @override
+  Uint8List sign(Uint8List msg, Uint8List secretKey) =>
+      _falcon.sign(msg, secretKey);
+  @override
+  bool verify(Uint8List sig, Uint8List msg, Uint8List publicKey) =>
+      _falcon.verify(sig, msg, publicKey);
+}
+
 /// One step of the key-exchange timeline (mirrors the web playground).
 class ExchangeStep {
   ExchangeStep(this.title, this.detail, {this.ok});
@@ -121,9 +140,12 @@ class _ChatScreenState extends State<ChatScreen> {
 
   /// Signature schemes offered in the app bar. Every SLH-DSA f-variant signs
   /// in well under 1.5 s in Dart, so all six are playable; the s-variants
-  /// take minutes and are intentionally omitted. Static so that [_signer]
-  /// can share the exact instance the dropdown items are built from
-  /// (DropdownButton matches its value by identity).
+  /// take minutes and are intentionally omitted. Falcon keygens in under
+  /// half a second and signs in milliseconds, so all four parameter sets are
+  /// playable too (compact sets emit variable-length signatures up to the
+  /// listed maximum). Static so that [_signer] can share the exact instance
+  /// the dropdown items are built from (DropdownButton matches its value by
+  /// identity).
   static final List<Signer> _schemes = [
     MlDsaSigner(mlDsa44, 'ML-DSA-44'),
     MlDsaSigner(mlDsa65, 'ML-DSA-65'),
@@ -134,6 +156,10 @@ class _ChatScreenState extends State<ChatScreen> {
     SlhDsaSigner(slhDsaShake_128f, 'SLH-DSA-SHAKE-128f'),
     SlhDsaSigner(slhDsaShake_192f, 'SLH-DSA-SHAKE-192f'),
     SlhDsaSigner(slhDsaShake_256f, 'SLH-DSA-SHAKE-256f'),
+    FalconSigner(falcon512, 'Falcon-512'),
+    FalconSigner(falcon1024, 'Falcon-1024'),
+    FalconSigner(falcon512Padded, 'Falcon-512 padded'),
+    FalconSigner(falcon1024Padded, 'Falcon-1024 padded'),
   ];
   Signer _signer = _schemes[1]; // ML-DSA-65
 
@@ -177,10 +203,12 @@ class _ChatScreenState extends State<ChatScreen> {
       _aliceKp = _kem.keygen();
       _bobKp = _kem.keygen();
       sw.stop();
-      _log(ExchangeStep(
-        'Keypairs generated',
-        'Alice pk ${_aliceKp!.publicKey.length} B · Bob pk ${_bobKp!.publicKey.length} B · ${_fmtMs(sw.elapsedMilliseconds)}',
-      ));
+      _log(
+        ExchangeStep(
+          'Keypairs generated',
+          'Alice pk ${_aliceKp!.publicKey.length} B · Bob pk ${_bobKp!.publicKey.length} B · ${_fmtMs(sw.elapsedMilliseconds)}',
+        ),
+      );
     });
     await _delayed(() {
       final sw = Stopwatch()..start();
@@ -188,29 +216,35 @@ class _ChatScreenState extends State<ChatScreen> {
       _cipherText = r.cipherText;
       _bobSecret = r.sharedSecret;
       sw.stop();
-      _log(ExchangeStep(
-        'Bob encapsulates (sends ciphertext)',
-        'ciphertext ${r.cipherText.length} B · ${_fmtMs(sw.elapsedMilliseconds)}',
-        ok: true,
-      ));
+      _log(
+        ExchangeStep(
+          'Bob encapsulates (sends ciphertext)',
+          'ciphertext ${r.cipherText.length} B · ${_fmtMs(sw.elapsedMilliseconds)}',
+          ok: true,
+        ),
+      );
     });
     await _delayed(() {
       final sw = Stopwatch()..start();
       _aliceSecret = _kem.decapsulate(_cipherText!, _aliceKp!.secretKey);
       sw.stop();
       final match = _bytesEqual(_aliceSecret!, _bobSecret!);
-      _log(ExchangeStep(
-        'Alice decapsulates',
-        'shared secret ${_aliceSecret!.length} B · ${_fmtMs(sw.elapsedMilliseconds)} · '
-            'secret ${_hex(_aliceSecret!, 12)}',
-        ok: match,
-      ));
+      _log(
+        ExchangeStep(
+          'Alice decapsulates',
+          'shared secret ${_aliceSecret!.length} B · ${_fmtMs(sw.elapsedMilliseconds)} · '
+              'secret ${_hex(_aliceSecret!, 12)}',
+          ok: match,
+        ),
+      );
       if (match) {
-        _log(ExchangeStep(
-          'Secure channel established',
-          'both parties hold the same ${_aliceSecret!.length}-byte shared secret',
-          ok: true,
-        ));
+        _log(
+          ExchangeStep(
+            'Secure channel established',
+            'both parties hold the same ${_aliceSecret!.length}-byte shared secret',
+            ok: true,
+          ),
+        );
         setState(() => _channelReady = true);
       }
     });
@@ -219,10 +253,12 @@ class _ChatScreenState extends State<ChatScreen> {
     await _delayed(() {
       _aliceSigning = _signer.keygen();
       _bobSigning = _signer.keygen();
-      _log(ExchangeStep(
-        '${_signer.label} signing keys generated',
-        'signature length ${_signer.signatureLength} B',
-      ));
+      _log(
+        ExchangeStep(
+          '${_signer.label} signing keys generated',
+          'signature length ${_signer.signatureLength} B',
+        ),
+      );
     });
   }
 
@@ -250,13 +286,15 @@ class _ChatScreenState extends State<ChatScreen> {
     final ok = _signer.verify(sig, msgBytes, receiverKey.publicKey);
 
     setState(() {
-      _messages.add(ChatMessage(
-        sender: sender,
-        text: text,
-        scheme: _signer.label,
-        verified: ok,
-        sigBytes: sig.length,
-      ));
+      _messages.add(
+        ChatMessage(
+          sender: sender,
+          text: text,
+          scheme: _signer.label,
+          verified: ok,
+          sigBytes: sig.length,
+        ),
+      );
       _sender = receiver; // alternate parties for the next message
     });
     await Future<void>.delayed(const Duration(milliseconds: 50));
@@ -314,20 +352,29 @@ class _ChatScreenState extends State<ChatScreen> {
                 underline: const SizedBox.shrink(),
                 dropdownColor: scheme.surface,
                 items: [
-                  DropdownMenuItem(value: mlKem768, child: const Text('ML-KEM-768')),
-                  DropdownMenuItem(value: mlKem512, child: const Text('ML-KEM-512')),
-                  DropdownMenuItem(value: mlKem1024, child: const Text('ML-KEM-1024')),
+                  DropdownMenuItem(
+                    value: mlKem768,
+                    child: const Text('ML-KEM-768'),
+                  ),
+                  DropdownMenuItem(
+                    value: mlKem512,
+                    child: const Text('ML-KEM-512'),
+                  ),
+                  DropdownMenuItem(
+                    value: mlKem1024,
+                    child: const Text('ML-KEM-1024'),
+                  ),
                 ],
                 onChanged: _channelReady
                     ? null
                     : (kem) => setState(() {
-                          _kem = kem!;
-                          _kemName = kem == mlKem512
-                              ? 'ML-KEM-512'
-                              : kem == mlKem1024
-                                  ? 'ML-KEM-1024'
-                                  : 'ML-KEM-768';
-                        }),
+                        _kem = kem!;
+                        _kemName = kem == mlKem512
+                            ? 'ML-KEM-512'
+                            : kem == mlKem1024
+                            ? 'ML-KEM-1024'
+                            : 'ML-KEM-768';
+                      }),
               ),
             ),
           ),
@@ -476,9 +523,7 @@ class _Bubble extends StatelessWidget {
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
         constraints: const BoxConstraints(maxWidth: 320),
         decoration: BoxDecoration(
-          color: isAlice
-              ? scheme.primaryContainer
-              : scheme.secondaryContainer,
+          color: isAlice ? scheme.primaryContainer : scheme.secondaryContainer,
           borderRadius: BorderRadius.circular(14),
         ),
         child: Column(

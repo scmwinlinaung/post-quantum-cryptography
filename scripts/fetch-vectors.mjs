@@ -2,17 +2,29 @@
 // committed source of truth. Offline after the first run; CI fetches only
 // when files are missing (or with --force to refresh).
 //
-//   node scripts/fetch-vectors.mjs [--force]
+//   node scripts/fetch-vectors.mjs [--force] [--full]
+//
+// Without --full, ACVP sets are trimmed at fetch time to keep the repo lean
+// while preserving every distinct case shape. With --full (the weekly
+// vectors-full.yml sweep), count-based trims are dropped: every group the
+// suites consume is kept (all hedged ML-DSA sigGen groups, every SLH-DSA
+// sigGen/sigVer group of a consumed interface), and a marker file
+// vectors/acvp/.full-sweep tells both suites to hold their exact-trim count
+// pins only as floors. Shape filters never change (AFT-only hashes,
+// hashAlg "none", pre-hash out of scope), so the suites parse both modes
+// identically. Falcon files are verbatim complete sets in either mode.
 //
 // Phase 0: NIST CAVP ShortMsgKATs for SHA3-256/384/512 + SHAKE128/256
 // (Keccak-team format, as also consumed by paulmillr/noble-hashes).
 // Phase 1: NIST ACVP subsets (ML-KEM keyGen/encapDecap, ML-DSA keyGen/
-// sigGen/sigVer, X25519 key agreement) + X-Wing/hybrid draft vectors,
-// trimmed at fetch time to keep the repo lean.
-// Later phases append: SLH-DSA, Falcon round-3, PQClean NISTKATs.
+// sigGen/sigVer, X25519 key agreement) + X-Wing/hybrid draft vectors.
+// Phase 2: SLH-DSA ACVP subsets (same trim pipeline as Phase 1).
+// Phase 3: Falcon round-3 fixtures, vendored verbatim (official round-3
+// KATs, the reference fpr.h/fpr.c float core, PQClean NISTKATs and
+// Deterministic-Falcon KATs) — nothing to trim, they are the complete sets.
 
 import { createHash, createHmac } from 'node:crypto';
-import { mkdirSync, writeFileSync, existsSync, readFileSync } from 'node:fs';
+import { mkdirSync, writeFileSync, existsSync, readFileSync, rmSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -26,6 +38,21 @@ const ACVP_BASE = 'https://raw.githubusercontent.com/paulmillr/acvp-vectors/main
 const HYBRID_BASE = 'https://raw.githubusercontent.com/paulmillr/noble-post-quantum/0.7.1/test/vectors/hybrids';
 
 const force = process.argv.includes('--force');
+const full = process.argv.includes('--full');
+
+// Marker the suites read to relax exact-trim count pins into floors during a
+// --full sweep. Written/cleared here so a mode switch can never leave a stale
+// marker behind. (If a previous --full sweep left full-flavored vector files
+// on disk, the suites' exact-count pins fail loudly — the marker is only the
+// polite signal.)
+const FULL_MARKER = join(ACVP_DIR, '.full-sweep');
+if (full) {
+  mkdirSync(ACVP_DIR, { recursive: true });
+  writeFileSync(FULL_MARKER, 'full upstream vectors — suite count pins hold as floors\n');
+} else if (existsSync(FULL_MARKER)) {
+  rmSync(FULL_MARKER);
+  console.log('cleared vectors/acvp/.full-sweep (committed trim mode)');
+}
 
 // ---------------------------------------------------------------- hashes --
 const HASH_FILES = [
@@ -231,9 +258,10 @@ function trimMlDsaSigGen() {
   const hedgedKept = new Set();
   for (const group of d.testGroups) {
     if (group.externalMu) continue; // out of scope (v1)
-    // Keep every deterministic group; keep only the first hedged group per
-    // parameter set (with its `rnd`, so hedged signing is still byte-exact).
-    if (!group.deterministic) {
+    // Keep every deterministic group; keep the first hedged group per
+    // parameter set in trim mode (with its `rnd`, so hedged signing is still
+    // byte-exact) — or every hedged group in --full mode.
+    if (!group.deterministic && !full) {
       if (hedgedKept.has(group.parameterSet)) continue;
       hedgedKept.add(group.parameterSet);
     }
@@ -318,10 +346,11 @@ function trimSlhKeyGen() {
 function trimSlhSigGen() {
   const d = acvp['slh-dsa-siggen'];
   const out = [];
-  // Counters enforce the per-set trim: deterministic internal, deterministic
-  // external, hedged internal — the first group of each kind per set only.
+  // Trim mode keeps the first group of each kind per set, capped per kind
+  // (detInternal 3, detExternal 2, hedgedInternal 2); --full keeps every
+  // group of the consumed kinds.
   const kept = new Set();
-  const caps = { detInternal: 3, detExternal: 2, hedgedInternal: 2 };
+  const caps = full ? null : { detInternal: 3, detExternal: 2, hedgedInternal: 2 };
   for (const group of d.testGroups) {
     // "Pure" (no pre-hash) groups: external interface spells that 'pure',
     // internal spells it 'none'; 'preHash' groups are out of scope.
@@ -335,11 +364,13 @@ function trimSlhSigGen() {
         : undefined;
     if (kind === undefined) continue; // hedged external duplicates the context path
     const key = `${group.parameterSet}:${kind}`;
-    if (kept.has(key)) continue;
-    kept.add(key);
+    if (!full) {
+      if (kept.has(key)) continue;
+      kept.add(key);
+    }
     let n = 0;
     for (const t of group.tests) {
-      if (n >= caps[kind]) break;
+      if (caps && n >= caps[kind]) break;
       n++;
       out.push({
         set: group.parameterSet,
@@ -379,12 +410,14 @@ function trimSlhSigVer() {
     const kind = group.signatureInterface;
     if (kind !== 'internal' && kind !== 'external') continue;
     const key = `${group.parameterSet}:${kind}`;
-    if (seen.has(key)) continue;
-    seen.add(key);
+    if (!full) {
+      if (seen.has(key)) continue;
+      seen.add(key);
+    }
     const counts = { valid: 0, invalid: 0 };
     for (const t of group.tests) {
       const slot = t.testPassed ? 'valid' : 'invalid';
-      if (counts[slot] >= QUOTAS[kind][slot]) continue;
+      if (!full && counts[slot] >= QUOTAS[kind][slot]) continue;
       counts[slot]++;
       out.push({
         set: group.parameterSet,
@@ -420,14 +453,16 @@ for (const spec of ACVP_SPECS) {
 for (const spec of ACVP_SPECS) {
   const key = spec.file.replace('.json', '');
   const dest = join(ACVP_DIR, spec.file);
-  if (force || !existsSync(dest)) {
+  // --full implies force for the ACVP files: the weekly sweep must overwrite
+  // the committed trims with the complete sets, never a no-op against them.
+  if (force || full || !existsSync(dest)) {
     const trimmed = spec.trim(acvp[key]);
     if (trimmed.length === 0) {
       throw new Error(`trimmed ${spec.file} is empty — parser out of sync with ACVP format`);
     }
     mkdirSync(ACVP_DIR, { recursive: true });
     writeFileSync(dest, JSON.stringify(trimmed, null, 1));
-    console.log(`fetched ${spec.dir} -> vectors/acvp/${spec.file} (${trimmed.length} cases)`);
+    console.log(`fetched ${spec.dir} -> vectors/acvp/${spec.file} (${trimmed.length} cases${full ? ', full' : ''})`);
   } else {
     console.log(`exists  vectors/acvp/${spec.file}`);
   }
@@ -458,6 +493,207 @@ for (const spec of HYBRID_SPECS) {
     console.log(`fetched ${spec.src} -> vectors/hybrids/${spec.file} (${trimmed.length} cases)`);
   } else {
     console.log(`exists  vectors/hybrids/${spec.file}`);
+  }
+}
+
+// ----------------------------------------------------------------- falcon --
+// Falcon round-3 fixtures, verbatim from the noble-post-quantum 0.8.0 tag
+// (the same pinned-raw approach as the hybrids section). Nothing is trimmed:
+// the round-3 KATs are the complete official 100-case sets, and the PQClean /
+// Deterministic-Falcon files are one / a few complete vectors each.
+//
+//   round3/falcon{512,1024}-KAT.rsp  official KATs; the .rsp `seed` seeds a
+//                                    NIST AES256-CTR DRBG (katrng.c) whose
+//                                    first 48-byte draw is the keygen seed and
+//                                    whose later draws feed signing randomness
+//   round3/fpr.{h,c}                 reference float core, the exact source
+//                                    oracle for the u64 float-constant tables;
+//                                    sha256-verified against the pins below
+//                                    (recorded from the upstream round3 README)
+//   pqclean/nistkat_out_*            PQClean NISTKATs (1 case/set; padded
+//                                    variants prove the padded retry path)
+//   algorand-det/falcon-det*-KAT.txt Deterministic Falcon KATs (algorand/
+//                                    falcon), one lowercase-hex line per case
+const FALCON_DIR = join(ROOT, 'vectors', 'falcon');
+const FALCON_BASE =
+  'https://raw.githubusercontent.com/paulmillr/noble-post-quantum/0.8.0/test/vectors/falcon';
+// sha256 pins copied from noble-post-quantum 0.8.0 test/vectors/falcon/round3/
+// README.md, which itself pins the NIST Falcon-Round3.zip archive
+// (https://csrc.nist.gov/CSRC/media/Projects/post-quantum-cryptography/documents/
+// round-3/submissions/Falcon-Round3.zip, sha256 fd58f045…62f44).
+const FPR_SHA256 = {
+  'fpr.h': 'f1ee79aa9cb59c6ac901820b95bcce9d32b9a2d845d26e94489bb3e05073ab84',
+  'fpr.c': '98bb71888ccc8a7095d6af8785c6563ee9d8dbdfc383dc2c47edf2725a346043',
+};
+// Per-set expectations: [pk bytes, sk bytes, max compressed-s bytes, logn].
+const FALCON_SETS = {
+  512: { pk: 897, sk: 1281, maxS2: 711, logn: 9 },
+  1024: { pk: 1793, sk: 2305, maxS2: 1421, logn: 10 },
+};
+
+// Parses a NIST-style `key = value` .rsp/.nistkat file into per-case records.
+function parseRsp(text) {
+  const cases = [];
+  let cur = null;
+  for (const raw of text.split('\n')) {
+    const line = raw.trim();
+    if (line === '') {
+      if (cur) {
+        cases.push(cur);
+        cur = null;
+      }
+      continue;
+    }
+    if (line.startsWith('#')) continue;
+    const eq = line.indexOf('=');
+    if (eq < 0) throw new Error('malformed rsp line (no "="): ' + line.slice(0, 40));
+    if (!cur) cur = {};
+    cur[line.slice(0, eq).trim()] = line.slice(eq + 1).trim();
+  }
+  if (cur) cases.push(cur);
+  return cases;
+}
+
+// Checks one KAT case's framing. Compact containers are
+//   sm = len(2) || nonce(40) || msg || hdr(1) || s2   (len counts hdr + s2);
+// padded containers are the fixed-length detached signature followed by the
+// message: sm = hdr(0x30+logn) || nonce(40) || s2 padded to 625/1239 || msg.
+function checkFalconCase(set, t, padded) {
+  const { pk, sk, maxS2, logn } = FALCON_SETS[set];
+  if (t.seed.length !== 96) throw new Error(`falcon${set}: seed is not 48 bytes`);
+  if (t.pk.length !== pk * 2) throw new Error(`falcon${set}: pk is not ${pk} bytes`);
+  if (t.sk.length !== sk * 2) throw new Error(`falcon${set}: sk is not ${sk} bytes`);
+  const mlen = Number(t.mlen);
+  if (t.msg.length !== mlen * 2) throw new Error(`falcon${set}: mlen/msg mismatch`);
+  const smlen = Number(t.smlen);
+  if (t.sm.length !== smlen * 2) throw new Error(`falcon${set}: smlen/sm mismatch`);
+  if (padded) {
+    const sigLen = set === 512 ? 666 : 1280; // 1 hdr + 40 nonce + 625/1239 payload
+    if (smlen !== sigLen + mlen) throw new Error(`falcon${set} padded: smlen != ${sigLen} + msg`);
+    const hdrHex = t.sm.slice(0, 2).toLowerCase();
+    if (hdrHex !== (0x30 + logn).toString(16)) {
+      throw new Error(`falcon${set} padded: unexpected sig header ${hdrHex}`);
+    }
+    // The payload tail is zero padding down to the fixed width.
+    const tail = t.sm.slice((sigLen - 4) * 2, sigLen * 2);
+    if (!/^0+$/.test(tail)) throw new Error(`falcon${set} padded: payload tail is not zero padding`);
+    return;
+  }
+  const inner = parseInt(t.sm.slice(0, 4), 16); // len(hdr + s2)
+  if (inner !== smlen - mlen - 42) throw new Error(`falcon${set}: sm length prefix mismatch`);
+  const s2len = inner - 1;
+  const hdrHex = t.sm.slice((42 + mlen) * 2, (42 + mlen) * 2 + 2).toLowerCase();
+  if (hdrHex !== (0x20 + logn).toString(16)) {
+    throw new Error(`falcon${set}: unexpected sig header ${hdrHex}`);
+  }
+  if (s2len > maxS2) throw new Error(`falcon${set}: s2 exceeds the ${maxS2}-byte ceiling`);
+}
+
+const FALCON_SPECS = [
+  { file: 'round3/falcon512-KAT.rsp', kind: 'rsp', set: 512, cases: 100, padded: false },
+  { file: 'round3/falcon1024-KAT.rsp', kind: 'rsp', set: 1024, cases: 100, padded: false },
+  { file: 'round3/fpr.h', kind: 'fpr', name: 'fpr.h' },
+  { file: 'round3/fpr.c', kind: 'fpr', name: 'fpr.c' },
+  { file: 'pqclean/nistkat_out_falcon-512_clean', kind: 'rsp', set: 512, cases: 1, padded: false },
+  { file: 'pqclean/nistkat_out_falcon-1024_clean', kind: 'rsp', set: 1024, cases: 1, padded: false },
+  {
+    file: 'pqclean/nistkat_out_falcon-padded-512_clean',
+    kind: 'rsp',
+    set: 512,
+    cases: 1,
+    padded: true,
+  },
+  {
+    file: 'pqclean/nistkat_out_falcon-padded-1024_clean',
+    kind: 'rsp',
+    set: 1024,
+    cases: 1,
+    padded: true,
+  },
+  { file: 'algorand-det/falcon-det512-KAT.txt', kind: 'det', set: 512, cases: 32 },
+  { file: 'algorand-det/falcon-det1024-KAT.txt', kind: 'det', set: 1024, cases: 16 },
+];
+mkdirSync(FALCON_DIR, { recursive: true });
+for (const spec of FALCON_SPECS) {
+  const dest = join(FALCON_DIR, spec.file);
+  if (!force && existsSync(dest)) {
+    console.log(`exists  vectors/falcon/${spec.file}`);
+    continue;
+  }
+  const res = await fetch(`${FALCON_BASE}/${spec.file}`);
+  if (!res.ok) throw new Error(`fetch failed for falcon/${spec.file}: HTTP ${res.status}`);
+  const body = await res.text();
+  if (spec.kind === 'fpr') {
+    const digest = createHash('sha256').update(body).digest('hex');
+    if (digest !== FPR_SHA256[spec.name]) {
+      throw new Error(`fetched falcon/${spec.file} sha256 ${digest} does not match the pin`);
+    }
+    console.log(`fetched ${spec.file} (sha256 verified vs round-3 archive pin)`);
+  } else if (spec.kind === 'rsp') {
+    const cases = parseRsp(body);
+    if (cases.length !== spec.cases) {
+      throw new Error(`fetched falcon/${spec.file} has ${cases.length} cases, expected ${spec.cases}`);
+    }
+    for (const t of cases) checkFalconCase(spec.set, t, spec.padded);
+    console.log(
+      `fetched ${spec.file} (${cases.length} case${cases.length > 1 ? 's' : ''}, ` +
+        `${spec.padded ? 'padded, ' : ''}framing verified)`
+    );
+  } else {
+    const lines = body.trim().split('\n');
+    if (lines.length !== spec.cases) {
+      throw new Error(`fetched falcon/${spec.file} has ${lines.length} lines, expected ${spec.cases}`);
+    }
+    const hdr = (0x30 + FALCON_SETS[spec.set].logn | 0x80).toString(16).padStart(2, '0') + '00';
+    for (const l of lines) {
+      if (!/^[0-9a-f]+$/.test(l) || !l.startsWith(hdr)) {
+        throw new Error(`fetched falcon/${spec.file} line fails det-format check`);
+      }
+    }
+    console.log(`fetched ${spec.file} (${lines.length} det signatures, framing verified)`);
+  }
+  mkdirSync(dirname(dest), { recursive: true });
+  writeFileSync(dest, body);
+}
+
+// Provenance record for humans (and the suites' table-parity test preamble).
+{
+  const readme = join(FALCON_DIR, 'README.md');
+  if (force || !existsSync(readme)) {
+    writeFileSync(
+      readme,
+      `# Falcon test vectors
+
+Vendored by \`scripts/fetch-vectors.mjs\` from the noble-post-quantum 0.8.0 tag
+(test/vectors/falcon), which pins everything back to the official round-3
+sources. Files are stored verbatim; fetch-time sanity checks parse the KAT
+framing and sha256-verify the reference float core.
+
+- \`round3/falcon{512,1024}-KAT.rsp\` — official round-3 KATs (100 cases per
+  set). Each case's 48-byte \`seed\` instantiates the NIST AES256-CTR DRBG from
+  the submission's \`katrng.c\`: the first 48-byte draw is the keygen seed,
+  later draws feed signing randomness (40-byte nonce, 48-byte sampler seed,
+  then the encoding stream).
+- \`round3/fpr.h\`, \`round3/fpr.c\` — the reference implementation's float core
+  (Thomas Pornin), the exact source oracle for every u64 float-constant table
+  (fpr_gm_tab, fpr_inv_sigma, fpr_sigma_min, fpr_bnorm_max). Vendored sha256:
+  - fpr.h  \`${FPR_SHA256['fpr.h']}\`
+  - fpr.c  \`${FPR_SHA256['fpr.c']}\`
+- \`pqclean/nistkat_out_falcon-*.txt\` — PQClean clean-implementation NISTKATs
+  (one per set). The padded variants exercise the padded encoder's resampling
+  path end-to-end.
+- \`algorand-det/falcon-det{512,1024}-KAT.txt\` — Deterministic Falcon
+  (github.com/algorand/falcon) signatures, one lowercase-hex line per case:
+  header (0x30+logn | 0x80), salt-version byte 0x00, then the compressed s2.
+
+Upstream NIST archive:
+https://csrc.nist.gov/CSRC/media/Projects/post-quantum-cryptography/documents/round-3/submissions/Falcon-Round3.zip
+(sha256 fd58f0454f6bfb4713734e60b2d2d75d96fbae62d5180fceeef1039df5362f44;
+internal paths Falcon/falcon-round3/Reference_Implementation/falcon{512,1024}/
+falcon{512,1024}int/fpr.{h,c}).
+`
+    );
+    console.log('wrote   vectors/falcon/README.md (provenance)');
   }
 }
 

@@ -1,6 +1,6 @@
 // Cross-language golden pins (mirrors packages/post-quantum/test/
 // golden.test.ts): both twins assert byte equality against the SAME committed
-// fixture (vectors/cross-language/golden-v0.1.0.json), so they stay pinned
+// fixture (vectors/cross-language/golden-v0.3.0.json), so they stay pinned
 // together even if a toolchain breaks. The canary proves the comparison
 // detects a corrupted value (the harness can fail).
 
@@ -11,7 +11,9 @@ import 'dart:typed_data';
 import 'package:post_quantum_cryptography/post_quantum_cryptography.dart';
 import 'package:test/test.dart';
 
-final goldenFile = File('../../vectors/cross-language/golden-v0.2.0.json');
+import 'drbg.dart';
+
+final goldenFile = File('../../vectors/cross-language/golden-v0.3.0.json');
 final goldenExists = goldenFile.existsSync();
 
 final kems = {
@@ -27,6 +29,12 @@ final dsas = {
 final slhs = {
   'SLH-DSA-SHA2-128f': slhDsaSha2_128f,
   'SLH-DSA-SHAKE-128f': slhDsaShake_128f,
+};
+final falcons = {
+  'falcon-512': falcon512,
+  'falcon-1024': falcon1024,
+  'falcon-padded-512': falcon512Padded,
+  'falcon-padded-1024': falcon1024Padded,
 };
 
 List<Map<String, dynamic>> loadCases() {
@@ -115,6 +123,33 @@ Map<String, String> computeCase(Map<String, dynamic> c) {
         'okDet': '${slh.verify(sigDet, msg, kp.publicKey, context: ctx)}',
         'okRnd': '${slh.verify(sigRnd, msg, kp.publicKey, context: ctx)}',
       };
+    case 'falcon-chain':
+      final falcon = falcons[input['set'] as String]!;
+      // Keys: DRBG(seed) → keygen, mirroring the round-3 KAT protocol —
+      // byte-identical to the fixture's KAT-sourced pk/sk.
+      final realSeed = aes256CtrDrbg(hexToBytes(input['seed'] as String))(48);
+      final kp = falcon.keygen(realSeed);
+      final msg = hexToBytes(input['msg'] as String);
+      // The gen script's random hook draws (i * 7 + 0xca) & 0xff per byte;
+      // this must match on both sides — any divergence fails the pin loudly.
+      Uint8List rndHook(int n) {
+        final out = Uint8List(n);
+        for (var i = 0; i < n; i++) {
+          out[i] = (i * 7 + 0xca) & 0xff;
+        }
+        return out;
+      }
+
+      final sigDet = falcon.sign(msg, kp.secretKey, extraEntropy: false);
+      final sigRnd = falcon.sign(msg, kp.secretKey, random: rndHook);
+      return {
+        'pk': bytesToHex(kp.publicKey),
+        'sk': bytesToHex(kp.secretKey),
+        'sigDet': bytesToHex(sigDet),
+        'sigRnd': bytesToHex(sigRnd),
+        'okDet': '${falcon.verify(sigDet, msg, kp.publicKey)}',
+        'okRnd': '${falcon.verify(sigRnd, msg, kp.publicKey)}',
+      };
     case 'hash-stream':
       final chunks =
           (input['chunks'] as List).cast<String>().map(hexToBytes).toList();
@@ -144,7 +179,7 @@ void main() {
         expect(
           goldenExists,
           isTrue,
-          reason: 'commit vectors/cross-language/golden-v0.2.0.json '
+          reason: 'commit vectors/cross-language/golden-v0.3.0.json '
               '(scripts/gen-golden.mjs)',
         );
       });

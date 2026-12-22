@@ -1,6 +1,7 @@
 // Runnable tour of the package: key encapsulation (ML-KEM-768), signatures
-// (ML-DSA-65), and the hashes underneath them. Fixed seeds make the output
-// reproducible; drop them for fresh randomness. Run: dart run example/main.dart
+// (ML-DSA-65, Falcon-512), and the hashes underneath them. Fixed seeds make
+// the output reproducible; drop them for fresh randomness.
+// Run: dart run example/main.dart
 import 'dart:typed_data';
 
 import 'package:post_quantum_cryptography/post_quantum_cryptography.dart';
@@ -41,6 +42,22 @@ void main() {
   print(
       '  verify (1 flipped bit): ${mlDsa65.verify(sig, msg, signer.publicKey)}');
   wipe(sig);
+
+  // --- Signatures (Falcon-512, round 3) ----------------------------------------
+  // Compact Falcon signatures are variable-length (≤ 666 bytes for Falcon-
+  // 512); the padded sets (falcon512Padded / falcon1024Padded) emit fixed-
+  // length 666/1280-byte signatures. Hedged by default; extraEntropy: false
+  // gives the deterministic derivation (Algorand-compatible).
+  final falconKeys = falcon512.keygen(_seed(48, 0x05));
+  final fSig = falcon512.sign(msg, falconKeys.secretKey, extraEntropy: false);
+  print(
+      'Falcon-512 signature: ${fSig.length} bytes (≤ ${falcon512.signatureLength})');
+  print(
+      '  verify (untampered): ${falcon512.verify(fSig, msg, falconKeys.publicKey)}');
+  fSig[fSig.length >> 1] ^= 0x01;
+  print(
+      '  verify (1 flipped bit): ${falcon512.verify(fSig, msg, falconKeys.publicKey)}');
+  wipe(fSig);
 
   // --- Hashes (FIPS 202 / FIPS 180-4) ----------------------------------------
   print('SHA3-256: ${bytesToHex(sha3_256([msg]))}');

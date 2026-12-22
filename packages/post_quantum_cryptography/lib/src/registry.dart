@@ -224,4 +224,43 @@ const List<AlgorithmInfo> algorithms = [
       secretKeyLength: 128,
       signatureLength: 49856,
       implemented: true),
+  // Falcon signatureLength is the fixed padded length and the compact
+  // parameter-set maximum (666/1280 detached bytes; actual compact outputs
+  // are ≤ this) — one number per row per the registry convention.
+  AlgorithmInfo(
+      name: 'falcon-512',
+      family: 'signature',
+      fips: 'Falcon round 3',
+      seedLength: 48,
+      publicKeyLength: 897,
+      secretKeyLength: 1281,
+      signatureLength: 666,
+      implemented: true),
+  AlgorithmInfo(
+      name: 'falcon-1024',
+      family: 'signature',
+      fips: 'Falcon round 3',
+      seedLength: 48,
+      publicKeyLength: 1793,
+      secretKeyLength: 2305,
+      signatureLength: 1280,
+      implemented: true),
+  AlgorithmInfo(
+      name: 'falcon-padded-512',
+      family: 'signature',
+      fips: 'Falcon round 3',
+      seedLength: 48,
+      publicKeyLength: 897,
+      secretKeyLength: 1281,
+      signatureLength: 666,
+      implemented: true),
+  AlgorithmInfo(
+      name: 'falcon-padded-1024',
+      family: 'signature',
+      fips: 'Falcon round 3',
+      seedLength: 48,
+      publicKeyLength: 1793,
+      secretKeyLength: 2305,
+      signatureLength: 1280,
+      implemented: true),
 ];

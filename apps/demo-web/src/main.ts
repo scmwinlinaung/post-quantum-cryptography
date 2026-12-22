@@ -5,6 +5,10 @@
 import {
   algorithms,
   bytesToHex,
+  falcon1024,
+  falcon1024padded,
+  falcon512,
+  falcon512padded,
   ml_dsa44,
   ml_dsa65,
   ml_dsa87,
@@ -68,6 +72,13 @@ const DSAS: Record<string, DsaApi> = {
   'slh-dsa-shake-128f': slh_dsa_shake_128f,
   'slh-dsa-shake-192f': slh_dsa_shake_192f,
   'slh-dsa-shake-256f': slh_dsa_shake_256f,
+  // Falcon signs in milliseconds and keygens in under a second — all four
+  // parameter sets are playable. The compact sets return variable-length
+  // signatures (≤ the registry maximum); the padded sets return fixed-length.
+  'falcon-512': falcon512,
+  'falcon-1024': falcon1024,
+  'falcon-padded-512': falcon512padded,
+  'falcon-padded-1024': falcon1024padded,
 };
 const HASHES: Record<string, (msg: Uint8Array, opts?: { dkLen: number }) => Uint8Array> = {
   'sha3-256': (m) => sha3_256(m),

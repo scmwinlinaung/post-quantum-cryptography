@@ -27,6 +27,9 @@ final vectorsExist =
     File('${vectorsDir.path}/slh-dsa-keygen.json').existsSync() &&
         File('${vectorsDir.path}/slh-dsa-siggen.json').existsSync() &&
         File('${vectorsDir.path}/slh-dsa-sigver.json').existsSync();
+// Set by scripts/fetch-vectors.mjs --full (weekly sweep): exact-trim count
+// pins below hold as floors instead.
+final fullSweep = File('${vectorsDir.path}/.full-sweep').existsSync();
 
 final slhSet = <String, SlhDsa>{
   'SLH-DSA-SHA2-128s': slhDsaSha2_128s,
@@ -102,7 +105,14 @@ void main() {
         final own = loadCases('slh-dsa-siggen.json')
             .where((c) => c['set'] == set)
             .toList();
-        expect(own.length, 7, reason: 'trim kept 7 cases per set');
+        // Trim kept 7 cases per set; a --full sweep keeps every consumed
+        // group.
+        if (fullSweep) {
+          expect(own.length, greaterThanOrEqualTo(7),
+              reason: 'full sweep keeps at least the trim');
+        } else {
+          expect(own.length, 7, reason: 'trim kept 7 cases per set');
+        }
         var hedged = 0;
         var internal = 0;
         for (final c in own) {
@@ -120,8 +130,15 @@ void main() {
           if (c['raw'] as bool) internal++;
           if (!(c['det'] as bool)) hedged++;
         }
-        expect(internal, 5, reason: 'internal-interface cases per set');
-        expect(hedged, 2, reason: 'hedged cases per set');
+        if (fullSweep) {
+          expect(internal, greaterThanOrEqualTo(5),
+              reason: 'internal-interface cases per set');
+          expect(hedged, greaterThanOrEqualTo(2),
+              reason: 'hedged cases per set');
+        } else {
+          expect(internal, 5, reason: 'internal-interface cases per set');
+          expect(hedged, 2, reason: 'hedged cases per set');
+        }
       },
           timeout: set.endsWith('s')
               ? const Timeout(Duration(hours: 1))
@@ -136,7 +153,12 @@ void main() {
         final own = loadCases('slh-dsa-sigver.json')
             .where((c) => c['set'] == set)
             .toList();
-        expect(own.length, 5, reason: 'trim kept 5 cases per set');
+        if (fullSweep) {
+          expect(own.length, greaterThanOrEqualTo(5),
+              reason: 'full sweep keeps at least the trim');
+        } else {
+          expect(own.length, 5, reason: 'trim kept 5 cases per set');
+        }
         var valid = 0;
         for (final c in own) {
           final got = c['raw'] as bool
@@ -148,7 +170,12 @@ void main() {
           expect(got, c['pass'], reason: '${c['set']} ${c['reason'] ?? ''}');
           if (c['pass'] as bool) valid++;
         }
-        expect(valid, 2, reason: 'trim keeps 2 valid + 3 adversarial per set');
+        if (fullSweep) {
+          expect(valid, greaterThanOrEqualTo(2));
+        } else {
+          expect(valid, 2,
+              reason: 'trim keeps 2 valid + 3 adversarial per set');
+        }
       },
           timeout: set.endsWith('s')
               ? const Timeout(Duration(hours: 1))
