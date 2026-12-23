@@ -1,7 +1,20 @@
 name: Publish post_quantum_cryptography (pub.dev)
 
-# pub.dev automated publishing: triggered by version tags (vX.Y.Z) and
-# authenticated via OpenID Connect — no pub.dev credential is stored.
+# pub.dev automated publishing, authenticated via OpenID Connect — no pub.dev
+# credential is stored.
+#
+# WHY THE TAG IS CENTRAL: pub.dev's OIDC only accepts publish tokens from
+# workflow runs triggered by the configured tag pattern (v{{version}}), so a
+# branch-push run can never publish directly. This workflow therefore has two
+# release paths:
+#
+#   1. Push of a v* tag → full regime → publish. The explicit, always-on path.
+#   2. Push to main touching the Dart twin → full regime runs on every push;
+#      when pubspec's version is strictly newer than pub.dev's, the workflow
+#      cuts the matching release tag FOR you (needs a PAT in secrets.RELEASE_PAT
+#      with repo contents-write — the default GITHUB_TOKEN cannot trigger
+#      other workflows, so the tag push would not start the release run).
+#      Without the PAT it succeeds with a clear notice instead.
 #
 # One-time setup (after the first MANUAL release — pub.dev requires the
 # first publish of a package to be performed from a logged-in machine with
@@ -13,6 +26,13 @@ name: Publish post_quantum_cryptography (pub.dev)
 
 on:
   push:
+    branches: [main]
+    paths:
+      - 'packages/post_quantum_cryptography/**'
+      - 'vectors/**'
+      - 'scripts/**'
+      - 'package-lock.json'
+      - '.github/workflows/publish-post-quantum-cryptography.yml'
     tags:
       - 'v[0-9]+.[0-9]+.[0-9]+'
   workflow_dispatch:
@@ -56,7 +76,8 @@ jobs:
         run: node scripts/gen-golden.mjs --check
       - name: registry parity
         run: node scripts/check-registry-parity.mjs
-      - name: tag version matches pubspec
+      - name: tag version matches pubspec (tag releases only)
+        if: startsWith(github.ref, 'refs/tags/v')
         working-directory: packages/post_quantum_cryptography
         run: |
           TAG="${GITHUB_REF_NAME#v}"
@@ -66,9 +87,79 @@ jobs:
             exit 1
           fi
 
+  release:
+    name: Release decision
+    runs-on: ubuntu-latest
+    outputs:
+      should-publish: ${{ steps.guard.outputs.should-publish }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Version guard + auto-tag on version bump
+        id: guard
+        env:
+          RELEASE_PAT: ${{ secrets.RELEASE_PAT }}
+          REPO: ${{ github.repository }}
+        run: |
+          python3 - <<'PYEOF'
+          import json, os, re, sys, urllib.request
+
+          local = re.search(r"^version: ([0-9.]+)",
+                            open("packages/post_quantum_cryptography/pubspec.yaml").read(),
+                            re.M).group(1)
+          ref = os.environ.get("GITHUB_REF_NAME", "")
+          out = open(os.environ["GITHUB_OUTPUT"], "a")
+          semver = lambda s: tuple(int(x) for x in s.split("."))
+
+          # Tag releases always publish (the tag-version check above gates them).
+          if re.match(r"^v\d+\.\d+\.\d+$", ref):
+              out.write("should-publish=true\n")
+              print(f"tag release: publishing {local}")
+              sys.exit(0)
+
+          try:
+              remote = json.load(urllib.request.urlopen(
+                  "https://pub.dev/api/packages/post_quantum_cryptography"))["latest"]["version"]
+          except Exception:
+              remote = None  # missing package = first release
+
+          is_new = remote is None or semver(local) > semver(remote)
+          if not is_new:
+              if remote is not None and semver(local) < semver(remote):
+                  print(f"::error::pubspec version {local} is older than published {remote}")
+                  sys.exit(1)
+              out.write("should-publish=false\n")
+              print(f"{local} is already published — nothing to do")
+              sys.exit(0)
+
+          # New version on a branch push: pub.dev's OIDC only accepts runs
+          # triggered by the release tag pattern, so cut the tag here and let
+          # the tag push start the real release run.
+          pat = os.environ.get("RELEASE_PAT", "")
+          repo = os.environ["REPO"]
+          sha = os.environ.get("GITHUB_SHA", "")
+          tag = f"v{local}"
+          if not pat:
+              out.write("should-publish=false\n")
+              print(f"::notice::pubspec {local} is newer than pub.dev"
+                    f"{' ' + remote if remote else '(unpublished)'} — release by"
+                    f" pushing tag {tag}, or add a RELEASE_PAT secret"
+                    " (contents:write) to auto-tag.")
+              sys.exit(0)
+          req = urllib.request.Request(
+              f"https://api.github.com/repos/{repo}/git/refs",
+              data=json.dumps({"ref": f"refs/tags/{tag}", "sha": sha}).encode(),
+              headers={"Authorization": f"Bearer {pat}",
+                       "Accept": "application/vnd.github+json"},
+              method="POST")
+          urllib.request.urlopen(req)
+          print(f"created tag {tag} at {sha} — release run starting")
+          out.write("should-publish=false\n")
+          PYEOF
+
   publish:
     name: pub.dev publish (OIDC)
-    needs: test
+    needs: [test, release]
+    if: needs.release.outputs.should-publish == 'true'
     permissions:
       id-token: write # Required for OIDC
       contents: read
