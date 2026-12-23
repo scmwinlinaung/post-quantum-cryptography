@@ -179,6 +179,23 @@ for (let i = 0; i < 2; i++) {
   });
 }
 
+// CG hybrids: 2 seeds per set (each checks decap and the tampered ML-KEM half
+// rejection — the curve half must stay valid, invalid points throw).
+const CG_HYBRIDS = {
+  'ml-kem768-p256': ts.ml_kem768_p256,
+  'ml-kem1024-p384': ts.ml_kem1024_p384,
+};
+for (const [algo, inst] of Object.entries(CG_HYBRIDS)) {
+  for (let i = 0; i < 2; i++) {
+    CASES.push({
+      name: `case${n++}-${algo}-keygen`,
+      algo: `${algo}-keygen`,
+      seed: hex(randomBytes(32)),
+      randomness: hex(randomBytes(inst.lengths.msgRand)),
+    });
+  }
+}
+
 // SLH-DSA: one f-variant per hash category (SHA-2-128 all-SHA256, SHA-2-192
 // SHA-512 lanes, SHAKE) — fixed-entropy + deterministic signing, valid and
 // corrupted verification. s-variants are ACVP-covered; cross-check stays fast.
@@ -300,6 +317,22 @@ function tsCompute(c) {
         ss: hex(r.sharedSecret),
         ssDecap: hex(ts.ml_kem768_x25519.decapsulate(r.cipherText, kp.secretKey)),
         ssRej: hex(ts.ml_kem768_x25519.decapsulate(bad, kp.secretKey)),
+      };
+    }
+    case 'ml-kem768-p256-keygen':
+    case 'ml-kem1024-p384-keygen': {
+      const kem = CG_HYBRIDS[c.algo.replace('-keygen', '')];
+      const kp = kem.keygen(Buffer.from(c.seed, 'hex'));
+      const r = kem.encapsulate(kp.publicKey, Buffer.from(c.randomness, 'hex'));
+      const bad = Uint8Array.from(r.cipherText);
+      bad[5] = bad[5] ^ 0x08;
+      return {
+        pk: hex(kp.publicKey),
+        sk: hex(kp.secretKey),
+        ct: hex(r.cipherText),
+        ss: hex(r.sharedSecret),
+        ssDecap: hex(kem.decapsulate(r.cipherText, kp.secretKey)),
+        ssRej: hex(kem.decapsulate(bad, kp.secretKey)),
       };
     }
     case 'sha256':
@@ -446,7 +479,7 @@ try {
     console.error(`cross-check FAILED: ${mismatches} mismatch(es) — PRNG seed ${SEED}`);
     process.exitCode = 1;
   } else {
-    console.log(`cross-check: ${CASES.length} cases agree in both directions (hashes, ML-KEM, X25519, ML-DSA, X-Wing, SLH-DSA, Falcon)`);
+    console.log(`cross-check: ${CASES.length} cases agree in both directions (hashes, ML-KEM, X25519, ML-DSA, X-Wing, CG hybrids, SLH-DSA, Falcon)`);
   }
 } finally {
   rmSync(tmp, { recursive: true, force: true });

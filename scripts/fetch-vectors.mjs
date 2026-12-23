@@ -496,6 +496,54 @@ for (const spec of HYBRID_SPECS) {
   }
 }
 
+// ------------------------------------------------------------- wycheproof --
+// Google's Project Wycheproof ECDH suites for the two NIST curves the CG
+// hybrids use — the adversarial oracle for the new Weierstrass code (valid
+// cases pin the arithmetic, invalid cases pin the input validation).
+//
+// The project moved from google/wycheproof to C2SP/wycheproof; the raw URLs
+// below are the current canonical ones. Use the `_ecpoint` variants (raw
+// SEC 1 points) — the plain ecdh_secpXXXr1_test.json files DER-encode public
+// keys as SubjectPublicKeyInfo, which a point-based API cannot consume.
+// Case counts at fetch time (kept as floors): P-256 330 valid / 1 acceptable
+// / 24 invalid; P-384 771 valid / 1 acceptable / 18 invalid.
+const WYCHE_DIR = join(ROOT, 'vectors', 'wycheproof');
+const WYCHE_BASE = 'https://raw.githubusercontent.com/C2SP/wycheproof/main/testvectors_v1';
+const WYCHE_SPECS = [
+  { file: 'ecdh-secp256r1-ecpoint.json', src: 'ecdh_secp256r1_ecpoint_test.json' },
+  { file: 'ecdh-secp384r1-ecpoint.json', src: 'ecdh_secp384r1_ecpoint_test.json' },
+];
+mkdirSync(WYCHE_DIR, { recursive: true });
+for (const spec of WYCHE_SPECS) {
+  const dest = join(WYCHE_DIR, spec.file);
+  if (force || !existsSync(dest)) {
+    const res = await fetch(`${WYCHE_BASE}/${spec.src}`);
+    if (!res.ok) throw new Error(`fetch failed for ${spec.src}: HTTP ${res.status}`);
+    const upstream = await res.json();
+    // Keep every case (the invalid set IS the point) but drop the prose and
+    // the per-group envelope: one flat list of {tcId, comment, flags,
+    // public, private, shared, result}, lowercase-hex verbatim from upstream.
+    const trimmed = upstream.testGroups.flatMap((g) =>
+      g.tests.map((t) => ({
+        tcId: t.tcId,
+        comment: t.comment,
+        flags: t.flags,
+        public: t.public.toLowerCase(),
+        private: t.private.toLowerCase(),
+        shared: (t.shared || '').toLowerCase(),
+        result: t.result,
+      }))
+    );
+    if (trimmed.length !== upstream.numberOfTests) {
+      throw new Error(`wycheproof ${spec.src}: expected ${upstream.numberOfTests} cases, flattened ${trimmed.length}`);
+    }
+    writeFileSync(dest, JSON.stringify(trimmed, null, 1));
+    console.log(`fetched ${spec.src} -> vectors/wycheproof/${spec.file} (${trimmed.length} cases)`);
+  } else {
+    console.log(`exists  vectors/wycheproof/${spec.file}`);
+  }
+}
+
 // ----------------------------------------------------------------- falcon --
 // Falcon round-3 fixtures, verbatim from the noble-post-quantum 0.8.0 tag
 // (the same pinned-raw approach as the hybrids section). Nothing is trimmed:

@@ -25,7 +25,8 @@ and **disallowed after 2035**. NIST finalized the first post-quantum standards
 in August 2024: **FIPS 203 (ML-KEM)**, **FIPS 204 (ML-DSA)** and **FIPS 205
 (SLH-DSA)**. Falcon — selected alongside them and on track to become **FN-DSA
 (FIPS 206)** once that standard is final — is included here in its round-3
-form. This package implements those schemes — plus the X-Wing hybrid — in
+form. This package implements those schemes — plus the X-Wing and CG hybrid
+KEMs — in
 pure Dart, with byte-identical outputs to its TypeScript
 twin [`@winlinaung/post-quantum`](https://www.npmjs.com/package/@winlinaung/post-quantum)
 so the two implementations can be validated against each other.
@@ -56,7 +57,7 @@ so the two implementations can be validated against each other.
   before any cryptography runs; failure modes the standards define as
   *values* are values (`verify` → `false`, implicit rejection) — see the
   [failure-mode table](#failure-modes).
-- **Introspectable registry.** The `algorithms` list documents all 24 rows —
+- **Introspectable registry.** The `algorithms` list documents all 26 rows —
   names, families, key/signature lengths, standards — byte-identical in the
   TypeScript twin, handy for protocol framing and size budgeting.
 - **Try everything in the browser first.** The
@@ -91,16 +92,16 @@ the Dart VM.
 | --- | --- | --- |
 | KEM | ML-KEM-512 / 768 / 1024 | FIPS 203 |
 | KEM | ML-KEM-768 + X25519 (X-Wing) | X-Wing draft |
-| KEM | ML-KEM-768 + P-256, ML-KEM-1024 + P-384 *(planned — v0.4.0)* | CG draft |
+| KEM | ML-KEM-768 + P-256, ML-KEM-1024 + P-384 | CG draft (draft-irtf-cfrg-concrete-hybrid-kems) |
 | Signature | ML-DSA-44 / 65 / 87 | FIPS 204 |
 | Signature | SLH-DSA-SHA2/SHAKE-128f/128s/192f/192s/256f/256s | FIPS 205 |
 | Signature | Falcon-512 / 1024 (+ padded variants) | Falcon round 3 (FN-DSA pending FIPS 206) |
 | Hash | SHA3-256/384/512, SHAKE128/256 | FIPS 202 |
 | Hash | SHA-256 / SHA-512 / HMAC | FIPS 180-4 / RFC 2104 |
 
-HQC (selected by NIST in March 2025 as a code-based backup KEM) lands after
-the curve-growing hybrids, once its draft standard and official ACVP vectors
-are settled — implementing against a moving spec would be guesswork.
+HQC (selected by NIST in March 2025 as a code-based backup KEM) lands once
+its draft standard and official ACVP vectors are settled — implementing
+against a moving spec would be guesswork.
 
 Status by phase — all rows become available as they pass their complete
 validation regime (official NIST ACVP/CAVP vectors, adversarial tests, and
@@ -109,7 +110,7 @@ byte-for-byte cross-language checks):
 - **v0.1.0**: ML-KEM (all sets), ML-DSA (all sets), X25519, X-Wing, SHA-3/SHAKE
 - **v0.2.0**: SLH-DSA (all 12 variants) + SHA-256/SHA-512/HMAC
 - **v0.3.0**: Falcon-512/1024 + padded (round 3)
-- **v0.4.0** *(planned)*: P-256/P-384 curve-growing hybrids
+- **v0.4.0**: P-256/P-384 curve-growing hybrids (MLKEM768-P256, MLKEM1024-P384)
 - **later** *(planned)*: HashML-DSA (FIPS 204 §5.4 pre-hash), externalMu,
   FN-DSA (FIPS 206, when final), HQC
 
@@ -129,6 +130,8 @@ SHAKE-based variants share sizes, so they are listed once.
 | ML-KEM-768 | 1,184 | 2,400 | 1,088 | 32 |
 | ML-KEM-1024 | 1,568 | 3,168 | 1,568 | 32 |
 | X-Wing (ML-KEM-768 + X25519) | 1,216 | 32 | 1,120 | 32 |
+| MLKEM768-P256 (ML-KEM-768 + P-256) | 1,249 | 32 | 1,153 | 32 |
+| MLKEM1024-P384 (ML-KEM-1024 + P-384) | 1,665 | 32 | 1,665 | 32 |
 | X25519 *(classical, for contrast)* | 32 | 32 | — | 32 |
 
 **Signatures**
@@ -163,7 +166,7 @@ can switch per signature without regenerating keys.
 
 ```yaml
 dependencies:
-  post_quantum_cryptography: ^0.3.0
+  post_quantum_cryptography: ^0.4.0
 ```
 
 ## Usage
@@ -240,14 +243,15 @@ API conventions shared across every algorithm:
 Every algorithm object exposes the same small surface. Lengths in bytes come
 from the `algorithms` registry list.
 
-**KEMs** (`mlKem512`, `mlKem768`, `mlKem1024`, `mlKem768X25519`):
+**KEMs** (`mlKem512`, `mlKem768`, `mlKem1024`, `mlKem768X25519`,
+`mlKem768P256`, `mlKem1024P384`):
 
 | Method | Input | Output |
 | --- | --- | --- |
-| `keygen([seed])` | 64 B seed (X-Wing: 32 B) | `SigKeyPair` (`publicKey`, `secretKey`) |
+| `keygen([seed])` | 64 B seed (hybrids: 32 B) | `KemKeyPair` (`publicKey`, `secretKey`) |
 | `getPublicKey(sk)` | secret key | public key |
-| `encapsulate(pk, [msg])` | public key, optional 32 B entropy seed | `EncapsulationResult` (`cipherText`, `sharedSecret`) |
-| `decapsulate(ct, sk)` | ciphertext + secret key | shared secret (never throws on wrong ciphertext) |
+| `encapsulate(pk, [msg])` | public key, optional entropy seed (32 B ML-KEM; 64 B X-Wing; 160/80 B CG hybrids) | `EncapResult` (`cipherText`, `sharedSecret`) |
+| `decapsulate(ct, sk)` | ciphertext + secret key | shared secret (never throws on a tampered ML-KEM half) |
 
 **Signature algorithms** (`mlDsa44/65/87`, `slhDsa*` ×12, `falcon*` ×4):
 
@@ -274,7 +278,7 @@ Signing options, identical across all three families:
 **Hashes** (top-level functions): `sha256`, `sha512`, `hmac` (streaming or
 one-shot); `sha3_256/384/512`, `shake128`, `shake256` (raw sponge).
 **Utilities**: `randomBytes`, `wipe`, `bytesEqual`, `concatBytes`, `xorBytes`,
-`bytesToHex`, `hexToBytes`, and the `algorithms` registry (24 rows: names,
+`bytesToHex`, `hexToBytes`, and the `algorithms` registry (26 rows: names,
 families, lengths, standards — identical in the TypeScript twin).
 
 ## Failure modes
@@ -312,6 +316,8 @@ Name mapping:
 | `slh_dsa_sha2_128f` | `slhDsaSha2_128f` |
 | `falcon512` / `falcon512padded` | `falcon512` / `falcon512Padded` |
 | `ml_kem768_x25519` | `mlKem768X25519` |
+| `ml_kem768_p256` | `mlKem768P256` |
+| `ml_kem1024_p384` | `mlKem1024P384` |
 | `x25519` | `x25519` |
 | `.attached.seal(msg, sk)` / `.attached.open(ct, pk)` | `.seal(msg, sk)` / `.open(ct, pk)` |
 | `sign(msg, sk, { extraEntropy })` | `sign(msg, sk, extraEntropy: …)` |
@@ -365,7 +371,13 @@ Every algorithm ships only after:
    (exercising the padded resampling path), and Algorand's
    Deterministic-Falcon KATs (32+16) — every Falcon constant additionally
    machine-checked against the reference implementation's float core
-   (`fpr.h`/`fpr.c`, sha256-pinned to the NIST round-3 archive).
+   (`fpr.h`/`fpr.c`, sha256-pinned to the NIST round-3 archive). The CG
+   hybrids pass the **official draft Appendix-A vectors** (10 cases per
+   instance, keygen/encapsulate/decapsulate byte-exact), and their
+   P-256/P-384 core passes **Google Project Wycheproof's ECDH suites**
+   (330+771 valid cases reproduced, all invalid and edge cases rejected) —
+   the OpenSSL differential lives in the TypeScript suite, and the Dart side
+   is pinned to it byte-for-byte by the live cross-check.
 2. ≥100 fresh-entropy roundtrip iterations per parameter set.
 3. Adversarial inputs (bit flips, truncation, wrong lengths) never crash and
    pair identically with the TypeScript twin (same implicit-rejection secret
@@ -374,7 +386,7 @@ Every algorithm ships only after:
    TypeScript, asserted live and via committed golden vectors.
 5. A seeded, reproducible differential fuzz over malformed inputs
    (reproducible seeds, run pre-publish and weekly in CI).
-6. Registry parity: the 24-row algorithm registry is byte-identical across
+6. Registry parity: the 26-row algorithm registry is byte-identical across
    both packages, CI-gated.
 
 The suite runs with randomized test ordering and a CI gate re-runs the full
@@ -387,6 +399,11 @@ ACVP sets and runs the suites against them.
   side-channel resistance impossible to promise here. Do not use this
   package to protect secrets from an attacker who can measure timings on
   the same machine (e.g. shared hosting).
+- **CG hybrids are draft-stage.** `mlKem768P256` / `mlKem1024P384` implement
+  draft-irtf-cfrg-concrete-hybrid-kems-03, which is still an Internet-Draft
+  (their labels and combiner are stable in the draft, but it has not been
+  published as an RFC). The components (ML-KEM, P-256/P-384, SHA-3) are all
+  standardized; only the combination is draft-stage.
 - **Falcon scope honesty.** This is Falcon **round 3** as submitted to NIST
   and validated against the official round-3 known-answer tests — **not**
   the final FN-DSA standard, whose FIPS 206 draft is not yet published.

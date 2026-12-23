@@ -17,7 +17,7 @@ identical across both languages by CI.
 | --- | --- | --- |
 | KEM | ML-KEM-512 / 768 / 1024 | FIPS 203 |
 | KEM | ML-KEM-768 + X25519 (X-Wing) | X-Wing draft |
-| KEM | ML-KEM-768 + P-256, ML-KEM-1024 + P-384 *(planned — v0.4.0)* | CG draft |
+| KEM | ML-KEM-768 + P-256, ML-KEM-1024 + P-384 | CG draft (draft-irtf-cfrg-concrete-hybrid-kems) |
 | Signature | ML-DSA-44 / 65 / 87 | FIPS 204 |
 | Signature | SLH-DSA-SHA2/SHAKE-128f/128s/192f/192s/256f/256s | FIPS 205 |
 | Signature | Falcon-512 / 1024 (+ padded variants) | Falcon round 3 (FN-DSA pending FIPS 206) |

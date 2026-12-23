@@ -8,6 +8,9 @@
 ///   `mlDsa87`
 /// - **X25519** (RFC 7748) — classical scalar Diffie-Hellman for hybrids
 /// - **X-Wing** hybrid KEM (ML-KEM-768 + X25519): `mlKem768X25519`
+/// - **CG hybrid KEMs** (draft-irtf-cfrg-concrete-hybrid-kems):
+///   `mlKem768P256` (ML-KEM-768 + P-256) and `mlKem1024P384`
+///   (ML-KEM-1024 + P-384)
 /// - **SHA-3 / SHAKE** (FIPS 202): `sha3_256`, `shake256`, …
 /// - **SHA-256 / SHA-512 / HMAC** (FIPS 180-2 / RFC 2104): `sha256`,
 ///   `sha512`, `hmac`
@@ -15,7 +18,6 @@
 ///   `slhDsaShake_256f` (all 12 parameter sets)
 /// - **Falcon** (round 3, FN-DSA candidate): `falcon512`, `falcon1024`,
 ///   `falcon512Padded`, `falcon1024Padded`
-/// - Coming in later releases: ML-KEM + P-256/P-384 hybrids in v0.4.0
 ///
 /// The same algorithms ship as an identical TypeScript API in the npm
 /// package `@winlinaung/post-quantum`; both implementations are validated

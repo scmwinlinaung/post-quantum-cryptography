@@ -13,7 +13,7 @@ import 'package:test/test.dart';
 
 import 'drbg.dart';
 
-final goldenFile = File('../../vectors/cross-language/golden-v0.3.0.json');
+final goldenFile = File('../../vectors/cross-language/golden-v0.4.0.json');
 final goldenExists = goldenFile.existsSync();
 
 final kems = {
@@ -35,6 +35,10 @@ final falcons = {
   'falcon-1024': falcon1024,
   'falcon-padded-512': falcon512Padded,
   'falcon-padded-1024': falcon1024Padded,
+};
+final cgHybrids = {
+  'mlkem768-p256': mlKem768P256,
+  'mlkem1024-p384': mlKem1024P384,
 };
 
 List<Map<String, dynamic>> loadCases() {
@@ -92,6 +96,21 @@ Map<String, String> computeCase(Map<String, dynamic> c) {
       };
     case 'xwing-chain':
       final kem = mlKem768X25519;
+      final kp = kem.keygen(hexToBytes(input['seed'] as String));
+      final r = kem.encapsulate(
+          kp.publicKey, hexToBytes(input['randomness'] as String));
+      final bad = Uint8List.fromList(r.cipherText);
+      bad[5] = bad[5] ^ 0x08;
+      return {
+        'pk': bytesToHex(kp.publicKey),
+        'sk': bytesToHex(kp.secretKey),
+        'ct': bytesToHex(r.cipherText),
+        'ss': bytesToHex(r.sharedSecret),
+        'ssDecap': bytesToHex(kem.decapsulate(r.cipherText, kp.secretKey)),
+        'ssRej': bytesToHex(kem.decapsulate(bad, kp.secretKey)),
+      };
+    case 'cg-hybrid-chain':
+      final kem = cgHybrids[input['set'] as String]!;
       final kp = kem.keygen(hexToBytes(input['seed'] as String));
       final r = kem.encapsulate(
           kp.publicKey, hexToBytes(input['randomness'] as String));
@@ -179,7 +198,7 @@ void main() {
         expect(
           goldenExists,
           isTrue,
-          reason: 'commit vectors/cross-language/golden-v0.3.0.json '
+          reason: 'commit vectors/cross-language/golden-v0.4.0.json '
               '(scripts/gen-golden.mjs)',
         );
       });

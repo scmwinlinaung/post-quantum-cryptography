@@ -16,6 +16,8 @@ import {
   ml_kem512,
   ml_kem768,
   ml_kem768_x25519,
+  ml_kem768_p256,
+  ml_kem1024_p384,
   sha3_256,
   sha3_384,
   sha3_512,
@@ -58,6 +60,11 @@ const KEMS: Record<string, KemApi> = {
   'ml-kem768': ml_kem768,
   'ml-kem1024': ml_kem1024,
   'ml-kem768-x25519': ml_kem768_x25519,
+  // CG curve-growing hybrids (draft-irtf-cfrg-concrete-hybrid-kems) — the
+  // pure-JS Weierstrass scalar mult makes them a few ms per op, still
+  // comfortably playable.
+  'ml-kem768-p256': ml_kem768_p256,
+  'ml-kem1024-p384': ml_kem1024_p384,
 };
 const DSAS: Record<string, DsaApi> = {
   'ml-dsa44': ml_dsa44,

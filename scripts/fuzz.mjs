@@ -83,6 +83,30 @@ const expectBytes = (label, fn, len) => {
   }
 };
 
+/**
+ * Expects fn() to EITHER throw a typed Error OR return exactly `len` bytes.
+ * Unlike ML-KEM/X-Wing (whose decapsulate never throws on a correct-length
+ * garbage ciphertext), the CG hybrids' curve half is a SEC 1 point — a random
+ * correct-length ciphertext almost never decodes to a valid on-curve point,
+ * so THROWING is the correct contract there. The invariant is: no crashes,
+ * no non-Error throws, no wrong-length returns.
+ */
+const expectThrowOrBytes = (label, fn, len) => {
+  checks++;
+  let out;
+  try {
+    out = fn();
+  } catch (e) {
+    if (!(e instanceof Error) || e.message === 'Uncaught [object Object]') {
+      fail(`${label}: threw a non-Error (${e})`);
+    }
+    return;
+  }
+  if (!(out instanceof Uint8Array) || out.length !== len) {
+    fail(`${label}: expected ${len} bytes or a typed Error, got ${out?.length}`);
+  }
+};
+
 const N = Number(process.env.FUZZ_ITERATIONS ?? 60); // per category, bounded
 
 // --- Phase A: TS-side invariants ---------------------------------------------
@@ -139,6 +163,28 @@ for (let i = 0; i < N; i++) {
     // garbage point) decapsulate without throwing.
     expectBytes('xwing garbage ct', () => ts.ml_kem768_x25519.decapsulate(garbage(1120), garbage(32)), 32);
     expectThrow('xwing ct short', () => ts.ml_kem768_x25519.decapsulate(garbage(1119), garbage(32)));
+  }
+
+  // CG hybrids: a garbage curve-half point usually THROWS (invalid SEC 1
+  // point) — the contract is typed-Error-or-32-bytes, never a crash or a
+  // wrong-length return. A garbage 32-byte root seed always keys fine
+  // (rejection sampling over a 128/48-byte budget fails with probability
+  // ~2^-32 / ~2^-192), so keygen must return a 32-byte secret key.
+  for (const [name, kem] of Object.entries({
+    'ml-kem768-p256': ts.ml_kem768_p256,
+    'ml-kem1024-p384': ts.ml_kem1024_p384,
+  })) {
+    const kp = kem.keygen(garbage(32));
+    const ctLen = kem.lengths.cipherText;
+    expectThrowOrBytes(`${name} garbage ct`, () => kem.decapsulate(garbage(ctLen), kp.secretKey), 32);
+    expectThrow(`${name} ct short`, () => kem.decapsulate(garbage(ctLen - 1), kp.secretKey));
+    expectThrow(`${name} ct long`, () => kem.decapsulate(garbage(ctLen + 1), kp.secretKey));
+    expectThrow(`${name} pk short`, () => kem.encapsulate(garbage(kem.lengths.publicKey - 1)));
+    expectThrowOrBytes(`${name} garbage pk encap`, () => {
+      const r = kem.encapsulate(garbage(kem.lengths.publicKey));
+      return r.sharedSecret;
+    }, 32);
+    expectBytes(`${name} garbage seed keygen`, () => kem.keygen(garbage(32)).secretKey, 32);
   }
 
   // Hashes: arbitrary garbage lengths produce the exact requested output
@@ -267,6 +313,35 @@ for (const c of diffCases) {
   delete c.set;
 }
 
+// CG hybrids: bit flips RESTRICTED to the ML-KEM half — the curve half must
+// stay a valid point or both twins would throw instead of implicitly
+// rejecting. Pins that the ML-KEM half's deterministic rejection composes
+// identically through the CG combiner on both platforms.
+const CG_DIFF = 4;
+for (const [algo, kem] of Object.entries({
+  'ml-kem768-p256': ts.ml_kem768_p256,
+  'ml-kem1024-p384': ts.ml_kem1024_p384,
+})) {
+  const seed = garbage(32);
+  const mlkemCtLen = kem.lengths.cipherText - (algo.endsWith('p256') ? 65 : 97);
+  for (let i = 0; i < CG_DIFF; i++) {
+    const kp = kem.keygen(seed);
+    const r = kem.encapsulate(kp.publicKey);
+    const ct = Uint8Array.from(r.cipherText);
+    const flips = 1 + Math.floor(rand() * 8);
+    for (let f = 0; f < flips; f++) {
+      const p = Math.floor(rand() * mlkemCtLen); // ML-KEM half only
+      ct[p] = ct[p] ^ (1 << Math.floor(rand() * 8));
+    }
+    diffCases.push({
+      name: `fuzz-${algo}-${i}`,
+      algo: `${algo}-reject`,
+      seed: hex(seed),
+      ct: hex(ct),
+    });
+  }
+}
+
 const tmp = mkdtempSync(join(tmpdir(), 'pq-fuzz-'));
 try {
   const inputPath = join(tmp, 'input.json');
@@ -286,7 +361,9 @@ try {
       checks++;
       const kem =
         c.algo === 'ml-kem512-reject' ? ts.ml_kem512 :
-        c.algo === 'ml-kem768-reject' ? ts.ml_kem768 : ts.ml_kem1024;
+        c.algo === 'ml-kem768-reject' ? ts.ml_kem768 :
+        c.algo === 'ml-kem1024-reject' ? ts.ml_kem1024 :
+        c.algo === 'ml-kem768-p256-reject' ? ts.ml_kem768_p256 : ts.ml_kem1024_p384;
       const kp = kem.keygen(Buffer.from(c.seed, 'hex'));
       const tsKrej = hex(kem.decapsulate(Buffer.from(c.ct, 'hex'), kp.secretKey));
       const dartKrej = dartByName.get(c.name)?.Krej;

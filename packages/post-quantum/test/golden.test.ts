@@ -14,6 +14,8 @@ import {
   ml_dsa65,
   ml_dsa87,
   ml_kem768_x25519,
+  ml_kem768_p256,
+  ml_kem1024_p384,
   x25519,
   sha3_256,
   shake256,
@@ -30,7 +32,7 @@ import {
 import { bytesToHex, hexToBytes } from '../src/utils.js';
 import { aes256CtrDrbg } from './drbg.js';
 
-const GOLDEN = resolve(import.meta.dirname, '../../../vectors/cross-language/golden-v0.3.0.json');
+const GOLDEN = resolve(import.meta.dirname, '../../../vectors/cross-language/golden-v0.4.0.json');
 const goldenExists = existsSync(GOLDEN);
 
 type GoldenCase = {
@@ -61,6 +63,10 @@ const FALCONS: Record<string, typeof falcon1024> = {
   'falcon-1024': falcon1024,
   'falcon-padded-512': falcon512padded,
   'falcon-padded-1024': falcon1024padded,
+};
+const CG_HYBRIDS = {
+  'mlkem768-p256': ml_kem768_p256,
+  'mlkem1024-p384': ml_kem1024_p384,
 };
 
 // Recomputes a golden case's outputs with the TS twin; the returned field
@@ -114,6 +120,21 @@ function computeCase(c: GoldenCase): Record<string, string> {
     }
     case 'xwing-chain': {
       const kem = ml_kem768_x25519;
+      const kp = kem.keygen(hexToBytes(input.seed as string));
+      const r = kem.encapsulate(kp.publicKey, hexToBytes(input.randomness as string));
+      const bad = Uint8Array.from(r.cipherText);
+      bad[5] = bad[5]! ^ 0x08;
+      return {
+        pk: bytesToHex(kp.publicKey),
+        sk: bytesToHex(kp.secretKey),
+        ct: bytesToHex(r.cipherText),
+        ss: bytesToHex(r.sharedSecret),
+        ssDecap: bytesToHex(kem.decapsulate(r.cipherText, kp.secretKey)),
+        ssRej: bytesToHex(kem.decapsulate(bad, kp.secretKey)),
+      };
+    }
+    case 'cg-hybrid-chain': {
+      const kem = (CG_HYBRIDS as Record<string, typeof ml_kem768_x25519>)[input.set as string]!;
       const kp = kem.keygen(hexToBytes(input.seed as string));
       const r = kem.encapsulate(kp.publicKey, hexToBytes(input.randomness as string));
       const bad = Uint8Array.from(r.cipherText);
@@ -198,7 +219,7 @@ function computeCase(c: GoldenCase): Record<string, string> {
 
 describe('cross-language golden pins (TS side)', () => {
   it('golden fixture exists', () => {
-    expect(goldenExists, 'commit vectors/cross-language/golden-v0.3.0.json (scripts/gen-golden.mjs)').toBe(true);
+    expect(goldenExists, 'commit vectors/cross-language/golden-v0.4.0.json (scripts/gen-golden.mjs)').toBe(true);
   });
 
   it('every case recomputes byte-exact', { timeout: 300_000 }, () => {

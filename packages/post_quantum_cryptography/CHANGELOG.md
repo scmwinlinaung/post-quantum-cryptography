@@ -1,5 +1,60 @@
 # Changelog
 
+## 0.4.0
+
+- **CG hybrid KEMs (draft-irtf-cfrg-concrete-hybrid-kems)** — the two
+  curve-growing hybrids promised by the roadmap: `mlKem768P256`
+  (ML-KEM-768 + P-256) and `mlKem1024P384` (ML-KEM-1024 + P-384). Same
+  surface as X-Wing (`keygen([seed])` from a 32-byte root seed — the secret
+  key IS the seed — `getPublicKey`, `encapsulate(pk, [randomness])` with
+  160/80-byte randomness (32 ML-KEM coins || curve rejection-sampling
+  seed), `decapsulate(ct, sk)`); composite sizes 1,249/1,153 and
+  1,665/1,665 bytes. The combiner is the draft's SHA3-256 over
+  `ss_mlkem ‖ ss_curve ‖ ct_curve ‖ pk_curve ‖ label` with the registered
+  ASCII labels `MLKEM768-P256` / `MLKEM1024-P384`. New public class
+  `CgHybridKem` (instance length getters; the existing `HybridKem` X-Wing
+  class is untouched).
+- **Owned NIST-curve core (`lib/src/ec/nist.dart`)** — P-256/P-384 short
+  Weierstrass arithmetic in pure Dart (the placeholder `src/ec/` directory
+  finally earns its name): Jacobian-coordinate scalar multiplication,
+  uncompressed-SEC-1-only point decode (wrong prefix, out-of-range
+  coordinates, and off-curve points all throw ArgumentError — cofactor 1,
+  so the on-curve check is also the subgroup check), and the CG
+  nominal-group conventions: rejection-sampled scalars from fixed-size
+  big-endian windows (0 and ≥ order rejected, seed exhaustion throws),
+  X-coordinate-only shared secrets. NOT constant-time (BigInt, like
+  X25519) — documented in SECURITY.md. Internal building block; not
+  exported from the package root.
+- **Validation evidence**: the official draft Appendix-A vectors (10 cases
+  per instance) pass byte-exact for keygen, encapsulate AND decapsulate;
+  Google Project Wycheproof's ECDH suites for both curves (330+771 valid
+  cases reproduced; every invalid and edge case rejected — the single
+  "acceptable" case per curve is a compressed key, rejected by
+  construction); ≥25 fresh-entropy roundtrips per set in the unit gates
+  plus the regime's ≥100 via the fuzz; curve-half tampering throws,
+  ML-KEM-half tampering implicitly rejects deterministically. (The OpenSSL
+  differential lives in the TypeScript suite; this twin is pinned to it
+  byte-for-byte by the live cross-check.)
+- **Cross-language**: the TypeScript twin ships the same two hybrids in the
+  same release; 8 new live differential cases per direction plus two new
+  `cg-hybrid-chain` golden cases pin the twins byte-for-byte; the fuzz's
+  cross-platform rejection differential now flips bits only inside the
+  ML-KEM half of hybrid ciphertexts (the curve half must stay a valid
+  point — invalid points throw instead of rejecting).
+- **Registry**: 26 rows (24 → 26), parity-gated against the TypeScript
+  twin; new rows reference the draft by name
+  (`draft-irtf-cfrg-concrete-hybrid-kems`); `test/registry_test.dart`
+  updated to the 26-row scope with both live instances wired.
+- **Benchmarks**: CG hybrid keygen/encapsulate/decapsulate added to
+  `bin/bench.dart` (P-256 set ~1–3 ms/op, P-384 set ~3–6 ms/op on the Dart
+  VM — the JIT is markedly faster than the JS twin on the same curves; the
+  Weierstrass scalar mult dominates either way).
+- Docs: README family table, size tables, API reference, TypeScript
+  interop name table, validation-regime and security notes updated for the
+  hybrids (including an explicit "draft-stage" caveat); the root library
+  doc comment lists the new instances; SECURITY.md names the new
+  non-constant-time surface.
+
 ## 0.3.1
 
 - **Faster SHA-2** — block compresses read through a view created once per

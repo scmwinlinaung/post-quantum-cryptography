@@ -28,6 +28,10 @@
 //   xwing-keygen                 (+ seed 32B)          -> pk, sk
 //   xwing-encap                  (+ pk, randomness)    -> ct, ss
 //   xwing-decap                  (+ ct, sk)            -> ss
+//   ml-kem768-p256-keygen | ml-kem1024-p384-keygen (+ seed 32B, randomness)
+//                                 -> pk, sk, ct, ss, ssDecap, ssRej (tampered
+//      ML-KEM half: deterministic implicit rejection cross-language; the
+//      curve half stays valid — invalid curve points throw, not reject)
 //   slh-dsa-{sha2-128f,sha2-192f,shake-128f}-keygen (+ seed 3n B, msg, ctx, rnd)
 //                                 -> pk, sk, sig (det), sigHedged, ok, okBad
 //   falcon-{512,1024}-keygen     (+ seed 48B, msg, rnd 48B)
@@ -154,6 +158,14 @@ Map<String, String> _compute(Map<String, dynamic> c) {
       return _dsaOp(mlDsa87, c);
     case 'xwing-keygen':
       return _xwingOp(c);
+    case 'ml-kem768-p256-keygen':
+      return _cgHybridOp(mlKem768P256, c);
+    case 'ml-kem1024-p384-keygen':
+      return _cgHybridOp(mlKem1024P384, c);
+    case 'ml-kem768-p256-reject':
+      return _cgHybridRejectOp(mlKem768P256, c);
+    case 'ml-kem1024-p384-reject':
+      return _cgHybridRejectOp(mlKem1024P384, c);
     case 'slh-dsa-sha2-128f-keygen':
       return _slhOp(slhDsaSha2_128f, c);
     case 'slh-dsa-sha2-192f-keygen':
@@ -287,6 +299,38 @@ Map<String, String> _xwingOp(Map<String, dynamic> c) {
   wipe(kp.publicKey);
   wipe(kp.secretKey);
   return out;
+}
+
+/// CG hybrid chain (MLKEM768-P256 / MLKEM1024-P384) — same shape as
+/// [_xwingOp]; the tampered byte sits inside the ML-KEM half.
+Map<String, String> _cgHybridOp(CgHybridKem kem, Map<String, dynamic> c) {
+  final kp = kem.keygen(_hex(c, 'seed'));
+  final r = kem.encapsulate(kp.publicKey, _hex(c, 'randomness'));
+  final decap = kem.decapsulate(r.cipherText, kp.secretKey);
+  final bad = Uint8List.fromList(r.cipherText);
+  bad[5] = bad[5] ^ 0x08;
+  final rej = kem.decapsulate(bad, kp.secretKey);
+  final out = {
+    'pk': bytesToHex(kp.publicKey),
+    'sk': bytesToHex(kp.secretKey),
+    'ct': bytesToHex(r.cipherText),
+    'ss': bytesToHex(r.sharedSecret),
+    'ssDecap': bytesToHex(decap),
+    'ssRej': bytesToHex(rej),
+  };
+  wipe(kp.publicKey);
+  wipe(kp.secretKey);
+  return out;
+}
+
+/// CG hybrid implicit-rejection differential (fuzz oracle): the ciphertext
+/// comes in with only its ML-KEM half tampered, so decapsulate must not
+/// throw and must reject deterministically — identical to the TS value.
+Map<String, String> _cgHybridRejectOp(CgHybridKem kem, Map<String, dynamic> c) {
+  final kp = kem.keygen(_hex(c, 'seed'));
+  final rej = bytesToHex(kem.decapsulate(_hex(c, 'ct'), kp.secretKey));
+  wipe(kp.secretKey);
+  return {'Krej': rej};
 }
 
 Map<String, String> _falconOp(Falcon falcon, Map<String, dynamic> c) {

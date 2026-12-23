@@ -74,3 +74,25 @@ const fsig = pq.falcon512.sign(msg32, fal.secretKey);
 bench('verify', (s) => pq.falcon512.verify(fsig, msg32, fal.publicKey), {
   init: () => fsig,
 });
+
+console.log('\n== CG hybrid ML-KEM-768-P256 ==');
+const cgP256 = pq.ml_kem768_p256.keygen();
+bench('keygen', () => pq.ml_kem768_p256.keygen());
+bench('encapsulate', (kp) => pq.ml_kem768_p256.encapsulate(kp.publicKey), {
+  init: () => cgP256,
+});
+const cgEncP256 = pq.ml_kem768_p256.encapsulate(cgP256.publicKey);
+bench('decapsulate', (e) => pq.ml_kem768_p256.decapsulate(e.cipherText, cgP256.secretKey), {
+  init: () => cgEncP256,
+});
+
+console.log('\n== CG hybrid ML-KEM-1024-P384 ==');
+const cgP384 = pq.ml_kem1024_p384.keygen();
+bench('keygen', () => pq.ml_kem1024_p384.keygen());
+bench('encapsulate', (kp) => pq.ml_kem1024_p384.encapsulate(kp.publicKey), {
+  init: () => cgP384,
+});
+const cgEncP384 = pq.ml_kem1024_p384.encapsulate(cgP384.publicKey);
+bench('decapsulate', (e) => pq.ml_kem1024_p384.decapsulate(e.cipherText, cgP384.secretKey), {
+  init: () => cgEncP384,
+});

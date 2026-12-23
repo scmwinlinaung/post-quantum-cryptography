@@ -18,7 +18,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
 const CHECK = process.argv.includes('--check');
-const VERSION = '0.3.0';
+const VERSION = '0.4.0';
 const OUT = join(ROOT, 'vectors', 'cross-language', `golden-v${VERSION}.json`);
 
 execSync('npm run build', { cwd: join(ROOT, 'packages', 'post-quantum'), stdio: 'inherit' });
@@ -111,6 +111,31 @@ for (const [set, dsa] of [
     ss: hex(r.sharedSecret),
     ssDecap: hex(ts.ml_kem768_x25519.decapsulate(r.cipherText, kp.secretKey)),
     ssRej: hex(ts.ml_kem768_x25519.decapsulate(bad, kp.secretKey)),
+  });
+}
+
+// --- CG hybrids: chain + tampered ML-KEM half --------------------------------
+// Same shape as the xwing chain; `ssRej` flips a byte inside the ML-KEM half
+// (the curve half must stay valid — an invalid curve point throws instead of
+// implicitly rejecting).
+for (const [name, kem] of [
+  ['mlkem768-p256', ts.ml_kem768_p256],
+  ['mlkem1024-p384', ts.ml_kem1024_p384],
+]) {
+  const seed = 'a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90';
+  const randomness = (base) => Array.from({ length: kem.lengths.msgRand }, (_, i) => ((base + i * 3) & 0xff).toString(16).padStart(2, '0')).join('');
+  const rand = randomness(0x40);
+  const kp = kem.keygen(h2b(seed));
+  const r = kem.encapsulate(kp.publicKey, h2b(rand));
+  const bad = Uint8Array.from(r.cipherText);
+  bad[5] = bad[5] ^ 0x08;
+  add(`${name}-chain`, 'cg-hybrid-chain', { set: name, seed, randomness: rand }, {
+    pk: hex(kp.publicKey),
+    sk: hex(kp.secretKey),
+    ct: hex(r.cipherText),
+    ss: hex(r.sharedSecret),
+    ssDecap: hex(kem.decapsulate(r.cipherText, kp.secretKey)),
+    ssRej: hex(kem.decapsulate(bad, kp.secretKey)),
   });
 }
 

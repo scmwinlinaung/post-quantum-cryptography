@@ -67,6 +67,22 @@ void main() {
         HybridKem.sharedSecretLength,
         null,
       ],
+      'ml-kem768-p256': [
+        mlKem768P256.seedLength,
+        mlKem768P256.publicKeyLength,
+        mlKem768P256.secretKeyLength,
+        mlKem768P256.cipherTextLength,
+        mlKem768P256.sharedSecretLength,
+        null,
+      ],
+      'ml-kem1024-p384': [
+        mlKem1024P384.seedLength,
+        mlKem1024P384.publicKeyLength,
+        mlKem1024P384.secretKeyLength,
+        mlKem1024P384.cipherTextLength,
+        mlKem1024P384.sharedSecretLength,
+        null,
+      ],
       'slh-dsa-sha2-128s': [
         slhDsaSha2_128s.seedLength,
         slhDsaSha2_128s.publicKeyLength,
@@ -214,8 +230,8 @@ void main() {
     }
   });
 
-  test('registry covers exactly the v0.3.0 scope (24 rows)', () {
-    expect(algorithms.length, equals(24));
+  test('registry covers exactly the v0.4.0 scope (26 rows)', () {
+    expect(algorithms.length, equals(26));
     expect(algorithms.every((a) => a.implemented), true,
         reason: 'only fully validated rows ship');
     expect(
@@ -229,6 +245,8 @@ void main() {
         'ml-dsa87',
         'x25519',
         'ml-kem768-x25519',
+        'ml-kem768-p256',
+        'ml-kem1024-p384',
         'slh-dsa-sha2-128s',
         'slh-dsa-sha2-128f',
         'slh-dsa-sha2-192s',

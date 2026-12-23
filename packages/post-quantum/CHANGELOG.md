@@ -1,5 +1,59 @@
 # Changelog
 
+## 0.4.0
+
+- **CG hybrid KEMs (draft-irtf-cfrg-concrete-hybrid-kems)** — the two
+  curve-growing hybrids promised by the roadmap: `ml_kem768_p256`
+  (ML-KEM-768 + P-256) and `ml_kem1024_p384` (ML-KEM-1024 + P-384). Same
+  surface as X-Wing: `keygen(seed?)` from a 32-byte root seed (the secret
+  key IS the seed), `getPublicKey`, `encapsulate(pk, randomness?)` with
+  160/80-byte randomness (32 ML-KEM coins || curve rejection-sampling
+  seed), `decapsulate(ct, sk)`; composite sizes 1,249/1,153 and 1,665/1,665
+  bytes. The combiner is the draft's SHA3-256 over
+  `ss_mlkem ‖ ss_curve ‖ ct_curve ‖ pk_curve ‖ label` with the registered
+  ASCII labels `MLKEM768-P256` / `MLKEM1024-P384`.
+- **Owned NIST-curve core (`src/ec/nist.ts`)** — P-256/P-384 short
+  Weierstrass arithmetic in pure TypeScript: Jacobian-coordinate scalar
+  multiplication, uncompressed-SEC-1-only point decode (wrong prefix,
+  out-of-range coordinates, and off-curve points all throw — cofactor 1, so
+  the on-curve check is also the subgroup check), and the CG nominal-group
+  conventions: rejection-sampled scalars from fixed-size big-endian windows
+  (0 and ≥ order rejected, seed exhaustion throws), X-coordinate-only
+  shared secrets. NOT constant-time (BigInt, like X25519) — documented in
+  SECURITY.md. Internal building block; not exported from the root.
+- **Validation evidence**: the official draft Appendix-A vectors (10 cases
+  per instance) pass byte-exact for keygen, encapsulate AND decapsulate;
+  Google Project Wycheproof's ECDH suites for both curves (330+771 valid
+  cases reproduced; every invalid and edge case rejected — the single
+  "acceptable" case per curve is a compressed key, rejected by
+  construction); a 20-pair-per-curve OpenSSL (`node:crypto`) differential
+  for keys and shared secrets; ≥25 fresh-entropy roundtrips per set in the
+  unit gates plus the regime's ≥100 via the fuzz; curve-half tampering
+  throws, ML-KEM-half tampering implicitly rejects deterministically.
+- **Cross-language**: the Dart twin ships the same two hybrids in the same
+  release; 8 new live differential cases per direction plus two new
+  `cg-hybrid-chain` golden cases pin the twins byte-for-byte; the fuzz's
+  cross-platform rejection differential now flips bits only inside the
+  ML-KEM half of hybrid ciphertexts (the curve half must stay a valid
+  point — invalid points throw instead of rejecting).
+- **Registry**: 26 rows (24 → 26), parity-gated against the Dart twin;
+  new rows reference the draft by name
+  (`draft-irtf-cfrg-concrete-hybrid-kems`).
+- **Vectors**: Wycheproof ECDH P-256/P-384 (the `_ecpoint` variants, from
+  the project's current C2SP home) are now vendored under `vectors/wycheproof/`
+  via `scripts/fetch-vectors.mjs`, with case-count floors recorded in the
+  script; the MLKEM768-P256 / MLKEM1024-P384 vector files were already
+  committed and are byte-identical to the draft's Appendix A.
+- Benchmarks: CG hybrid keygen/encapsulate/decapsulate added to both bench
+  harnesses (P-256 set: ~3–7 ms/op; P-384 set: ~6–13 ms/op on a modern
+  laptop — the pure-JS Weierstrass scalar mult dominates; markedly slower
+  than X-Wing, documented in the README performance section).
+- Playground/docs: README family table, size tables, API reference,
+  failure-mode contract, migration name table, validation-regime and
+  security notes updated for the hybrids (including an explicit
+  "draft-stage" caveat); SECURITY.md names the new non-constant-time
+  surface.
+
 ## 0.3.1
 
 - **Faster SHA-2** — the message-schedule W buffers and the block view are

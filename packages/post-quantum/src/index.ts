@@ -4,7 +4,7 @@
 //   ./ml-dsa    ML-DSA-44/65/87 (FIPS 204)
 //   ./slh-dsa   SLH-DSA (FIPS 205, 12 variants)  [v0.2.0]
 //   ./falcon    Falcon-512/1024 (+ padded)       [v0.3.0]
-//   ./hybrid    X-Wing and curve-growing hybrids
+//   ./hybrid    X-Wing and the CG curve-growing hybrids (MLKEM768-P256, MLKEM1024-P384)
 //   ./registry  algorithm registry (lengths, FIPS references)
 //   FIPS 202 primitives (sha3_*, shake*) are exported too — the algorithms
 //   above are built on them and the Dart twin exports its own as well.

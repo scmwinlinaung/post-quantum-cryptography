@@ -67,4 +67,20 @@ void main() {
   bench('sign', () => falcon512.sign(msg32, fal.secretKey));
   final fsig = falcon512.sign(msg32, fal.secretKey);
   bench('verify', () => falcon512.verify(fsig, msg32, fal.publicKey));
+
+  stdout.writeln('\n== CG hybrid ML-KEM-768-P256 ==');
+  final cgP256 = mlKem768P256.keygen();
+  bench('keygen', mlKem768P256.keygen);
+  bench('encapsulate', () => mlKem768P256.encapsulate(cgP256.publicKey));
+  final cgEncP256 = mlKem768P256.encapsulate(cgP256.publicKey);
+  bench('decapsulate',
+      () => mlKem768P256.decapsulate(cgEncP256.cipherText, cgP256.secretKey));
+
+  stdout.writeln('\n== CG hybrid ML-KEM-1024-P384 ==');
+  final cgP384 = mlKem1024P384.keygen();
+  bench('keygen', mlKem1024P384.keygen);
+  bench('encapsulate', () => mlKem1024P384.encapsulate(cgP384.publicKey));
+  final cgEncP384 = mlKem1024P384.encapsulate(cgP384.publicKey);
+  bench('decapsulate',
+      () => mlKem1024P384.decapsulate(cgEncP384.cipherText, cgP384.secretKey));
 }

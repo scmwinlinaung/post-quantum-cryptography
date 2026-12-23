@@ -85,8 +85,8 @@ implementations can be validated against each other.
 ## Algorithms
 
 Post-quantum cryptography in pure TypeScript: ML-KEM, ML-DSA, SLH-DSA, Falcon
-and hybrid KEMs (the P-256/P-384 hybrids land in v0.4.0 — see the phase list
-below). Runs in Node.js and browsers, no native code, with an identical API
+and hybrid KEMs (X-Wing plus the CG curve-growing hybrids). Runs in Node.js
+and browsers, no native code, with an identical API
 and byte-identical outputs to its Dart twin
 [`post_quantum_cryptography`](https://pub.dev/packages/post_quantum_cryptography).
 
@@ -94,16 +94,16 @@ and byte-identical outputs to its Dart twin
 | --- | --- | --- |
 | KEM | ML-KEM-512 / 768 / 1024 | FIPS 203 |
 | KEM | ML-KEM-768 + X25519 (X-Wing) | X-Wing draft |
-| KEM | ML-KEM-768 + P-256, ML-KEM-1024 + P-384 *(planned — v0.4.0)* | CG draft |
+| KEM | ML-KEM-768 + P-256, ML-KEM-1024 + P-384 | CG draft (draft-irtf-cfrg-concrete-hybrid-kems) |
 | Signature | ML-DSA-44 / 65 / 87 | FIPS 204 |
 | Signature | SLH-DSA-SHA2/SHAKE-128f/128s/192f/192s/256f/256s | FIPS 205 |
 | Signature | Falcon-512 / 1024 (+ padded variants) | Falcon round 3 (FN-DSA pending FIPS 206) |
 | Hash | SHA3-256/384/512, SHAKE128/256 (owned FIPS 202 implementation, exported from the root) | FIPS 202 |
 | Hash | SHA-256 / SHA-512 / HMAC (owned FIPS 180-4 / RFC 2104 implementation) | FIPS 180-4 |
 
-HQC (selected by NIST in March 2025 as a code-based backup KEM) lands after
-the curve-growing hybrids, once its draft standard and official ACVP vectors
-are settled — implementing against a moving spec would be guesswork.
+HQC (selected by NIST in March 2025 as a code-based backup KEM) lands once
+its draft standard and official ACVP vectors are settled — implementing
+against a moving spec would be guesswork.
 
 Status by phase — all rows become available as they pass their complete
 validation regime (official NIST ACVP/CAVP vectors, adversarial tests, and
@@ -112,7 +112,7 @@ byte-for-byte cross-language checks):
 - **v0.1.0**: ML-KEM (all sets), ML-DSA (all sets), X25519, X-Wing
 - **v0.2.0**: SLH-DSA (all 12 variants) + SHA-256/SHA-512/HMAC
 - **v0.3.0**: Falcon-512/1024 + padded (round 3)
-- **v0.4.0** *(planned)*: P-256/P-384 curve-growing hybrids
+- **v0.4.0**: P-256/P-384 curve-growing hybrids (MLKEM768-P256, MLKEM1024-P384)
 - **later** *(planned)*: HashML-DSA (FIPS 204 §5.4 pre-hash), externalMu,
   FN-DSA (FIPS 206, when final), HQC
 
@@ -132,6 +132,8 @@ sizes, so they are listed once.
 | ML-KEM-768 | 1,184 | 2,400 | 1,088 | 32 |
 | ML-KEM-1024 | 1,568 | 3,168 | 1,568 | 32 |
 | X-Wing (ML-KEM-768 + X25519) | 1,216 | 32 | 1,120 | 32 |
+| MLKEM768-P256 (ML-KEM-768 + P-256) | 1,249 | 32 | 1,153 | 32 |
+| MLKEM1024-P384 (ML-KEM-1024 + P-384) | 1,665 | 32 | 1,665 | 32 |
 | X25519 *(classical, for contrast)* | 32 | 32 | — | 32 |
 
 **Signatures**
@@ -250,14 +252,15 @@ Everything is exported from the root import; dedicated subpath exports
 Every algorithm object exposes the same small surface. Lengths in bytes come
 from the `algorithms` registry export.
 
-**KEMs** (`ml_kem512`, `ml_kem768`, `ml_kem1024`, `ml_kem768_x25519`):
+**KEMs** (`ml_kem512`, `ml_kem768`, `ml_kem1024`, `ml_kem768_x25519`,
+`ml_kem768_p256`, `ml_kem1024_p384`):
 
 | Method | Input | Output |
 | --- | --- | --- |
-| `keygen(seed?)` | 64 B seed (X-Wing: 32 B) | `{ publicKey, secretKey }` |
+| `keygen(seed?)` | 64 B seed (hybrids: 32 B) | `{ publicKey, secretKey }` |
 | `getPublicKey(sk)` | secret key | public key |
-| `encapsulate(pk, msg?)` | public key, optional 32 B entropy seed | `{ cipherText, sharedSecret }` |
-| `decapsulate(ct, sk)` | ciphertext + secret key | shared secret (never throws on wrong ciphertext) |
+| `encapsulate(pk, msg?)` | public key, optional entropy seed (32 B ML-KEM; 64 B X-Wing; 160/80 B CG hybrids) | `{ cipherText, sharedSecret }` |
+| `decapsulate(ct, sk)` | ciphertext + secret key | shared secret (never throws on a tampered ML-KEM half) |
 
 **Signature algorithms** (`ml_dsa44/65/87`, `slh_dsa_*` ×12, `falcon*` ×4):
 
@@ -284,7 +287,7 @@ Signing options (`opts`), identical across all three families:
 **Hashes** (exported functions): `sha256`, `sha512`, `hmac` (streaming or
 one-shot); `sha3_256/384/512`, `shake128`, `shake256` (raw sponge with
 `xof`/streaming). **Utilities**: `randomBytes`, `wipe`, `equalBytes`,
-`bytesToHex`, `hexToBytes`, and the `algorithms` registry (24 rows: names,
+`bytesToHex`, `hexToBytes`, and the `algorithms` registry (26 rows: names,
 families, lengths, standards — identical in the Dart twin).
 
 ## Failure modes
@@ -297,6 +300,7 @@ test suites:
 | Tampered / truncated / garbage compact Falcon signature | `verify` returns `false` — never throws |
 | Padded Falcon signature with wrong length | throws (length is a protocol invariant — this is caller misuse, not attacker input) |
 | Tampered ML-KEM ciphertext | **never throws** — returns an implicit-rejection secret (FIPS 203 CCA security) |
+| Invalid curve point in an X-Wing or CG-hybrid ciphertext/public key | throws (a low-order X25519 point or an off-curve SEC 1 point is a malformed encoding, not a decapsulation value) |
 | Tampered ML-DSA / SLH-DSA / Falcon signature | `verify` returns `false` |
 | Wrong-length key, seed, or `extraEntropy` | throws before any cryptography happens |
 | Unknown option key (e.g. a typo like `extreEntropy`) | throws — options can never silently change security behavior |
@@ -320,7 +324,8 @@ What stays the same:
 
 - **Instance names** — `ml_kem512/768/1024`, `ml_dsa44/65/87`,
   `slh_dsa_sha2|shake_*`, `falcon512`, `falcon512padded`, `falcon1024`,
-  `falcon1024padded`, `ml_kem768_x25519`.
+  `falcon1024padded`, `ml_kem768_x25519`, `ml_kem768_p256`,
+  `ml_kem1024_p384`.
 - **Method names and shapes** — `keygen(seed?)`, `encapsulate`,
   `decapsulate`, `sign(msg, sk, opts?)`, `verify(sig, msg, pk)`,
   `attached.seal` / `attached.open`.
@@ -376,9 +381,13 @@ a lattice NTRU equation; signing and verification are milliseconds);
 SLH-DSA's fast (`f`) variants take seconds per signature, and the small
 (`s`) variants take minutes — by design, SLH-DSA performs tens of thousands
 of hash operations per signature. Verification is always faster than
-signing. Raw throughput is not the design goal — correctness and
-auditability are; if you need native-lib speed for SLH-DSA today, wait for a
-WASM-accelerated build.
+signing. The CG hybrids (MLKEM768-P256, MLKEM1024-P384) add a pure-JS
+NIST-curve scalar multiplication on top of ML-KEM: expect single-digit
+milliseconds per operation for the P-256 set (~3–7 ms) and up to ~13 ms for
+the P-384 set on the same laptop — markedly slower than X-Wing's Montgomery
+ladder, but still comfortable for interactive use. Raw throughput is not the
+design goal — correctness and auditability are; if you need native-lib speed
+for SLH-DSA today, wait for a WASM-accelerated build.
 
 ## Validation regime
 
@@ -391,7 +400,11 @@ Every algorithm ships only after:
    the padded resampling path), and Algorand's Deterministic-Falcon KATs
    (32+16) — every Falcon constant additionally machine-checked against the
    reference implementation's float core (`fpr.h`/`fpr.c`, sha256-pinned to
-   the NIST round-3 archive).
+   the NIST round-3 archive). The CG hybrids pass the **official draft
+   Appendix-A vectors** (10 cases per instance, keygen/encapsulate/decapsulate
+   byte-exact), and their P-256/P-384 core passes **Google Project
+   Wycheproof's ECDH suites** (330+771 valid cases reproduced, all invalid
+   and edge cases rejected) plus an OpenSSL (`node:crypto`) differential.
 2. ≥100 fresh-entropy roundtrip iterations per parameter set.
 3. Adversarial inputs (bit flips, truncation, wrong lengths) never crash and
    pair identically with the Dart twin (same implicit-rejection secret for
@@ -400,7 +413,7 @@ Every algorithm ships only after:
    and Dart, asserted live and via committed golden vectors.
 5. A seeded, reproducible differential fuzz over malformed inputs
    (reproducible seeds, run pre-publish and weekly in CI).
-6. Registry parity: the 24-row algorithm registry is byte-identical across
+6. Registry parity: the 26-row algorithm registry is byte-identical across
    both packages, CI-gated.
 
 The suite runs with randomized (shuffled) test ordering and the publish
@@ -438,6 +451,11 @@ them.
   post-quantum is right for you. For hybrid TLS-style deployments, prefer
   the provided hybrid KEMs so classical security remains even if a PQC
   scheme is later weakened.
+- **CG hybrids are draft-stage.** MLKEM768-P256 / MLKEM1024-P384 implement
+  draft-irtf-cfrg-concrete-hybrid-kems-03, which is still an Internet-Draft
+  (their labels and combiner are stable in the draft, but it has not been
+  published as an RFC). The components (ML-KEM, P-256/P-384, SHA-3) are all
+  standardized; only the combination is draft-stage.
 
 See [SECURITY.md](https://github.com/scmwinlinaung/post-quantum-cryptography/blob/main/SECURITY.md)
 for the full policy.

@@ -35,7 +35,10 @@ access.
 **Not constant-time.** These implementations are pure TypeScript and pure
 Dart running under JIT compilers with garbage collection. Branches, memory
 layout, and GC pauses leak timing information; nothing here can promise
-constant-time execution. Do not use these packages in threat models that
+constant-time execution — including the v0.4.0 Weierstrass scalar
+multiplication added for the CG hybrids (P-256/P-384), which uses plain
+BigInt arithmetic like the X25519 Montgomery ladder. Do not use these
+packages in threat models that
 include a timing-capable co-tenant (shared VMs, shared hosting, same-host
 attackers).
 
