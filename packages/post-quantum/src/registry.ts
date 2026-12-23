@@ -52,3 +52,10 @@ export const algorithms: AlgorithmInfo[] = [
   { name: 'falcon-padded-512', family: 'signature', fips: 'Falcon round 3', seedLength: 48, publicKeyLength: 897, secretKeyLength: 1281, signatureLength: 666, implemented: true },
   { name: 'falcon-padded-1024', family: 'signature', fips: 'Falcon round 3', seedLength: 48, publicKeyLength: 1793, secretKeyLength: 2305, signatureLength: 1280, implemented: true },
 ];
+
+/** Registry row by canonical name (`'ml-kem768'`, `'falcon-padded-512'`, …),
+ * or undefined when the name is unknown. Convenience lookup — consumers no
+ * longer hand-build a name→row map (which could drift from `algorithms`). */
+export function algorithmByName(name: string): AlgorithmInfo | undefined {
+  return algorithms.find((a) => a.name === name);
+}

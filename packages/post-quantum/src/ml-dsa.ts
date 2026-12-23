@@ -137,6 +137,14 @@ const MultiplyNTTs = (a: Poly, b: Poly): Poly => {
   return c;
 };
 
+// Fused NTT multiply-accumulate: t[i] += a[i]·b[i] (mod q) in place — no
+// intermediate poly per product on the sign/verify hot paths. (Dart twin:
+// MlDsa._polyMulAdd.)
+const polyMulAdd = (t: Poly, a: Poly, b: Poly): Poly => {
+  for (let i = 0; i < t.length; i++) t[i] = crystals.mod(t[i]! + a[i]! * b[i]!);
+  return t;
+};
+
 // Return poly in NTT representation
 function RejNTTPoly(xof: XofGet): Poly {
   // Samples a polynomial ∈ Tq. xof() must return byte lengths divisible by 3.
@@ -226,6 +234,19 @@ function getDilithium(opts_: DilithiumOpts): MlDsa {
 
   const HighBits = (r: number) => decompose(r).r1;
   const LowBits = (r: number) => decompose(r).r0;
+  // Whole-poly loop forms — avoid the per-coefficient decompose object of
+  // `poly.map(...)` on the signing hot path. (Dart twin: _highBitsPoly /
+  // _lowBitsPoly.)
+  const polyHighBits = (p: Poly): Poly => {
+    const out = newPoly(N);
+    for (let i = 0; i < N; i++) out[i] = HighBits(p[i]!);
+    return out;
+  };
+  const polyLowBits = (p: Poly): Poly => {
+    const out = newPoly(N);
+    for (let i = 0; i < N; i++) out[i] = LowBits(p[i]!);
+    return out;
+  };
   const MakeHint = (z: number, r: number) => {
     // Compute hint bit indicating whether adding z to r alters the high bits of r.
     // FIPS 204 §6.2 also permits the Section 5.1 alternative from [6], which uses the
@@ -422,7 +443,7 @@ function getDilithium(opts_: DilithiumOpts): MlDsa {
       cleanBytes(t); // don't-reallocate
       for (let j = 0; j < L; j++) {
         const aij = RejNTTPoly(xof.get(j, i)); // super slow!
-        polyAdd(t, MultiplyNTTs(aij, s1Hat[j]!));
+        polyMulAdd(t, aij, s1Hat[j]!);
       }
       crystals.NTT.decode(t);
       const { r0, r1 } = polyPowerRound(polyAdd(t, s2[i]!)); // (t1, t0) ← Power2Round(t, d)
@@ -450,7 +471,7 @@ function getDilithium(opts_: DilithiumOpts): MlDsa {
       tmp.fill(0);
       for (let j = 0; j < L; j++) {
         const aij = RejNTTPoly(xof.get(j, i)); // A_ij in NTT
-        polyAdd(tmp, MultiplyNTTs(aij, s1Hat[j]!)); // += A_ij * s1_j
+        polyMulAdd(tmp, aij, s1Hat[j]!); // += A_ij * s1_j
       }
       crystals.NTT.decode(tmp); // NTT⁻¹
       polyAdd(tmp, s2[i]!); // t_i = A·s1 + s2
@@ -509,7 +530,6 @@ function getDilithium(opts_: DilithiumOpts): MlDsa {
     const rhoprime = shake256.create({ dkLen: CRH_BYTES }).update(K_).update(rnd).update(mu).digest();
     // Only wipe entropy we generated; caller-provided extraEntropy stays caller-owned.
     if (ownRnd) cleanBytes(rnd);
-    abytes(rhoprime, CRH_BYTES);
     const x256 = x256f(rhoprime, ((GAMMA1 === 1 << 17 ? 18 : 20) * N) / 8); // one y_i poly per get()
     //  Rejection sampling loop
     main_loop: for (let kappa = 0; ;) {
@@ -523,11 +543,11 @@ function getDilithium(opts_: DilithiumOpts): MlDsa {
       for (let i = 0; i < K; i++) {
         // w ← NTT−1(A ◦ NTT(y))
         const wi = newPoly(N);
-        for (let j = 0; j < L; j++) polyAdd(wi, MultiplyNTTs(A[i]![j]!, z[j]!));
+        for (let j = 0; j < L; j++) polyMulAdd(wi, A[i]![j]!, z[j]!);
         crystals.NTT.decode(wi);
         w.push(wi);
       }
-      const w1: Poly[] = w.map((j) => j.map(HighBits)); // w1 ← HighBits(w)
+      const w1: Poly[] = w.map(polyHighBits); // w1 ← HighBits(w)
       // Commitment hash: c˜ ∈{0, 1}^{2λ} ← H(µ||w1Encode(w1), 2λ)
       const cTilde = shake256
         .create({ dkLen: C_TILDE_BYTES })
@@ -551,7 +571,7 @@ function getDilithium(opts_: DilithiumOpts): MlDsa {
       const h: Poly[] = [];
       for (let i = 0; i < K; i++) {
         const cs2 = crystals.NTT.decode(MultiplyNTTs(s2[i]!, cHat)); // ⟨⟨cs2⟩⟩ ← NTT−1(cˆ◦ sˆ2)
-        const r0 = polySub(w[i]!, cs2).map(LowBits); // r0 ← LowBits(w − ⟨⟨cs2⟩⟩)
+        const r0 = polyLowBits(polySub(w[i]!, cs2)); // r0 ← LowBits(w − ⟨⟨cs2⟩⟩)
         if (polyChknorm(r0, GAMMA2 - BETA)) {
           cleanBytes(cTilde, cs1, cHat, w1, w, z, y, h, cs2, r0);
           continue main_loop; // ||r0||∞ ≥ γ2 − β
@@ -607,7 +627,7 @@ function getDilithium(opts_: DilithiumOpts): MlDsa {
       const Az = newPoly(N); // A * z
       for (let j = 0; j < L; j++) {
         const aij = RejNTTPoly(xof.get(j, i)); // A[i][j] inplace
-        polyAdd(Az, MultiplyNTTs(aij, zNtt[j]!));
+        polyMulAdd(Az, aij, zNtt[j]!);
       }
       // wApprox = A*z - c*t1 * (2**d)
       const wApprox = crystals.NTT.decode(polySub(Az, ct12d));
@@ -626,7 +646,9 @@ function getDilithium(opts_: DilithiumOpts): MlDsa {
       const sum = t.reduce((acc: number, i: number) => acc + i, 0);
       if (!(sum <= OMEGA)) return false;
     }
-    for (const t of z) if (polyChknorm(t, GAMMA1 - BETA)) return false;
+    // NOTE: the z-norm check runs once at the top of verify (line ~615); the
+    // earlier duplicate at this position was dead — z is never mutated between
+    // the two sites.
     return bytesEqual(cTilde, c2);
   };
 
@@ -704,3 +726,6 @@ export const ml_dsa87: MlDsa = /* @__PURE__ */ (() =>
     XOF256,
     securityLevel: 256,
   }))();
+
+/** Parameter sets by name ('44' | '65' | '87') — public read-only view. */
+export const ML_DSA_PARAMS: Record<string, DSAParam> = PARAMS;

@@ -83,8 +83,8 @@ describe("NIST CAVP ShortMsgKATs (owned hash.ts vs vectors)", () => {
   runKat("ShortMsgKAT_SHA3-256.txt", (m) => sha3_256(m));
   runKat("ShortMsgKAT_SHA3-384.txt", (m) => sha3_384(m));
   runKat("ShortMsgKAT_SHA3-512.txt", (m) => sha3_512(m));
-  runKat("ShortMsgKAT_SHAKE128.txt", (m, o) => shake128(m, o), 512);
-  runKat("ShortMsgKAT_SHAKE256.txt", (m, o) => shake256(m, o), 512);
+  runKat("ShortMsgKAT_SHAKE128.txt", (m, o) => shake128(m, o as { dkLen: number }), 512) // runKat passes dkLen whenever outLen is set
+  runKat("ShortMsgKAT_SHAKE256.txt", (m, o) => shake256(m, o as { dkLen: number }), 512);
 });
 
 describe("owned hash.ts streaming semantics", () => {

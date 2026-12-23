@@ -158,6 +158,25 @@ class MlDsa {
   int _highBits(int r) => _decompose(r).$1;
   int _lowBits(int r) => _decompose(r).$2;
 
+  /// HighBits/LowBits of every coefficient, written directly into a fresh
+  /// poly — plain loops avoid the lazy-iterable + record indirection of
+  /// `_Poly.from(poly.map(...))` on the signing hot path.
+  _Poly _highBitsPoly(_Poly poly) {
+    final out = _cr.newPoly(_n);
+    for (int i = 0; i < _n; i++) {
+      out[i] = _highBits(poly[i]);
+    }
+    return out;
+  }
+
+  _Poly _lowBitsPoly(_Poly poly) {
+    final out = _cr.newPoly(_n);
+    for (int i = 0; i < _n; i++) {
+      out[i] = _lowBits(poly[i]);
+    }
+    return out;
+  }
+
   /// Hint bit: does adding z to r alter the high bits of r? Uses the
   /// round-3 Dilithium predicate on the transformed §5.1 inputs at the
   /// call site (not a literal Algorithm 39 replacement for arbitrary
@@ -174,8 +193,14 @@ class MlDsa {
   /// UseHint: high bits of r adjusted per hint bit h.
   int _useHint(int h, int r) {
     final (r1, r0) = _decompose(r);
-    // h=1: (r1 ± 1) mod m, sign chosen by the centered low bit.
-    if (h == 1) return r0 > 0 ? (r1 + 1) % _hintM : (r1 - 1) % _hintM;
+    // h=1: (r1 ± 1) mod m, sign chosen by the centered low bit. The `+m`
+    // guards Dart's sign-of-dividend `%` when r1 == 0 (r1-1 would yield -1
+    // instead of the spec's m-1; FIPS 204 Alg. 38 wants wraparound — PQClean
+    // computes (r1∓1+m) % m the same way). Unreachable via verified vectors
+    // today; defensive for crafted external inputs.
+    if (h == 1) {
+      return r0 > 0 ? (r1 + 1) % _hintM : (r1 - 1 + _hintM) % _hintM;
+    }
     return r1;
   }
 
@@ -305,6 +330,14 @@ class MlDsa {
       c[i] = _cr.mod(a[i] * b[i]);
     }
     return c;
+  }
+
+  /// Fused NTT multiply-accumulate: `t[i] += a[i]·b[i] (mod q)` in place —
+  /// no intermediate poly per product on the sign/verify hot paths.
+  void _polyMulAdd(_Poly t, _Poly a, _Poly b) {
+    for (int i = 0; i < _n; i++) {
+      t[i] = _cr.mod(t[i] + a[i] * b[i]);
+    }
   }
 
   /// Adds b into a, in place.
@@ -561,7 +594,7 @@ class MlDsa {
       t.fillRange(0, _n, 0); // don't reallocate
       for (int j = 0; j < p.l; j++) {
         final aij = _rejNTTPoly(xof.get(j, i));
-        _polyAdd(t, _multiplyNTTs(aij, s1Hat[j]));
+        _polyMulAdd(t, aij, s1Hat[j]);
       }
       _cr.nttDecode(t);
       final (r1, r0) = _polyPowerRound(_polyAddRet(t, s2[i])); // (t1, t0)
@@ -600,7 +633,7 @@ class MlDsa {
       tmp.fillRange(0, _n, 0);
       for (int j = 0; j < p.l; j++) {
         final aij = _rejNTTPoly(xof.get(j, i)); // A_ij in NTT form
-        _polyAdd(tmp, _multiplyNTTs(aij, s1Hat[j]));
+        _polyMulAdd(tmp, aij, s1Hat[j]);
       }
       _cr.nttDecode(tmp); // NTT⁻¹
       _polyAdd(tmp, s2[i]); // t_i = A·s1 + s2
@@ -612,18 +645,9 @@ class MlDsa {
   }
 
   /// FIPS 204 §5.3 message formatting: M' = 0x00 || len(ctx) || ctx || msg.
-  Uint8List _getMessage(Uint8List msg, Uint8List? ctx) {
-    final c = ctx ?? Uint8List(0);
-    if (c.length > 255) {
-      throw RangeError('context should be 255 bytes or less');
-    }
-    final out = Uint8List(2 + c.length + msg.length);
-    out[0] = 0;
-    out[1] = c.length;
-    out.setRange(2, 2 + c.length, c);
-    out.setRange(2 + c.length, out.length, msg);
-    return out;
-  }
+  Uint8List _getMessage(Uint8List msg, Uint8List? ctx) =>
+      // Shared `0x00 || len || ctx || msg` formatter (same shape as SLH-DSA).
+      formatContextMessage(msg, ctx);
 
   /// `extraEntropy`: null = hedged (32 fresh random bytes, default),
   /// `false` = deterministic (all-zero randomness), Uint8List = fixed 32
@@ -717,12 +741,12 @@ class MlDsa {
         // w ← NTT−1(A ∘ NTT(y))
         final wi = _cr.newPoly(_n);
         for (int j = 0; j < p.l; j++) {
-          _polyAdd(wi, _multiplyNTTs(a[i][j], z[j]));
+          _polyMulAdd(wi, a[i][j], z[j]);
         }
         _cr.nttDecode(wi);
         w.add(wi);
       }
-      final w1 = <_Poly>[for (final poly in w) _Poly.from(poly.map(_highBits))];
+      final w1 = <_Poly>[for (final poly in w) _highBitsPoly(poly)];
       final w1Bytes = Uint8List(_w1Coder.bytesLen * p.k);
       for (int i = 0; i < p.k; i++) {
         w1Bytes.setRange(
@@ -752,8 +776,7 @@ class MlDsa {
       final h = <_Poly>[];
       for (int i = 0; i < p.k; i++) {
         final cs2 = _cr.nttDecode(_multiplyNTTs(s2[i], cHat)); // ⟨⟨cs2⟩⟩
-        final r0 =
-            _Poly.from(_polySubRet(w[i], cs2).map(_lowBits)); // LowBits(w−cs2)
+        final r0 = _lowBitsPoly(_polySubRet(w[i], cs2)); // LowBits(w−cs2)
         if (_polyChknorm(r0, p.gamma2 - beta)) {
           rejected = true; // ||r0||∞ ≥ γ2 − β
           wipe(cTilde);
@@ -861,7 +884,7 @@ class MlDsa {
       final az = _cr.newPoly(_n); // A * z
       for (int j = 0; j < p.l; j++) {
         final aij = _rejNTTPoly(xof.get(j, i));
-        _polyAdd(az, _multiplyNTTs(aij, zNtt[j]));
+        _polyMulAdd(az, aij, zNtt[j]);
       }
       // wApprox = A·z − c·t1·2^d
       final wApprox = _cr.nttDecode(_polySubRet(az, ct12d));

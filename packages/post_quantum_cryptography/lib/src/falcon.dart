@@ -316,14 +316,6 @@ _Cplx _cScale(_Cplx a, double x) => _Cplx(a.re * x, a.im * x);
 double _cMagSqSum(_Cplx a, _Cplx b) =>
     a.re * a.re + a.im * a.im + b.re * b.re + b.im * b.im;
 
-int _log2(int n) {
-  var l = 0;
-  while (1 << (l + 1) <= n) {
-    l++;
-  }
-  return l;
-}
-
 /// Falcon-local complex FFT over [_CPoly] — the exact loop shape of the twin's
 /// src/fft.ts FFTCore (shared there with the CRYSTALS NTTs), instantiated for
 /// complex binary64 elements. Operates in place. Falcon only ever calls it
@@ -343,7 +335,7 @@ void _fftCoreF(
   // is always true here — dit:false (forward) uses the standard DIT butterfly.
   const invertButterflies = true;
   final isDit = dit != invertButterflies;
-  final bits = _log2(n);
+  final bits = log2(n);
   var g = 1;
   for (var i = 0; i < bits - skipStages; i++) {
     final s = dit ? i + 1 + skipStages : bits - i;
@@ -423,7 +415,7 @@ class _FloatPoly {
   _FloatPoly._(this.logn)
       : n = 1 << logn,
         nComplex = (1 << logn) >> 1 {
-    hn = _log2(nComplex);
+    hn = log2(nComplex);
     inv = 1.0 / nComplex;
     _fwdRoots = _fftCoreRootTables.$1[hn]!;
     _invRoots = _fftCoreRootTables.$2[hn]!;
@@ -832,7 +824,8 @@ _BodyCoder<SPoly> _trimI8Coder(int bits, int n) {
 
 // --- BigInt scalars & float helpers ------------------------------------------
 
-final BigInt _mask63n = BigInt.from(0x7fffffffffffffff);
+/// Mask for the Gaussian sampler's 63-bit lanes.
+const int _mask63 = 0x7fffffffffffffff;
 
 /// JS `2 ** e` for integer e: every intermediate below is an exact power of
 /// two, so the loop is correctly rounded — including into the subnormal range
@@ -860,15 +853,6 @@ BigInt _bigShr(BigInt x, int sh) => sh >= 0 ? x >> sh : x << -sh;
 /// JS `Math.round`: halves toward +∞. Never use Dart's `.round()` (halves
 /// away from zero) — the result feeds integer s₂ coefficients.
 int _jsRound(double x) => (x + 0.5).floor();
-
-/// BigInt from little-endian bytes.
-BigInt _bytesToNumberLE(Uint8List bytes) {
-  var out = BigInt.zero;
-  for (var i = bytes.length - 1; i >= 0; i--) {
-    out = (out << 8) | BigInt.from(bytes[i]);
-  }
-  return out;
-}
 
 // --- Per-parameter-set instance ----------------------------------------------
 
@@ -926,14 +910,25 @@ class _Ntru {
   final int _n;
   final ShakeXof _xof;
 
+  // Reusable 16-byte draw buffer for the Gaussian sampler — one allocation
+  // per Ntru instance instead of two BigInts per draw.
+  final Uint8List _drawBuf = Uint8List(16);
+  late final ByteData _drawView = ByteData.sublistView(_drawBuf);
+
   int _gaussSingle() {
     final g = 1 << (10 - _logn);
     var val = 0;
     for (var i = 0; i < g; i++) {
-      final r128 = _bytesToNumberLE(_xof.squeeze(16));
-      final r1 = r128 & _mask63n;
-      final r2 = (r128 >> 64) & _mask63n;
-      final sign = (r128 >> 63) & BigInt.one;
+      // 128 random bits as two native u64s (little-endian, matching the
+      // BigInt little-endian read this replaces). Bit 63 of the low word is
+      // the sign; the low 63 bits of each word are the two thresholds —
+      // every value the table compares against fits in 63 bits.
+      _xof.squeezeInto(_drawBuf);
+      final lo = _drawView.getUint64(0, Endian.little);
+      final hi = _drawView.getUint64(8, Endian.little);
+      final r1 = lo & _mask63;
+      final r2 = hi & _mask63;
+      final sign = (lo >>> 63) & 1;
       var f = r1 < gauss1024[0] ? 1 : 0;
       var v = 0;
       for (var k = 1; k < gauss1024.length; k++) {
@@ -941,7 +936,7 @@ class _Ntru {
         v |= k & -(tBit & (f ^ 1));
         f |= tBit;
       }
-      val += sign == BigInt.one ? -v : v;
+      val += sign == 1 ? -v : v;
     }
     return val;
   }
@@ -1729,9 +1724,9 @@ class _FFsampler {
 class Falcon {
   Falcon(this.opts)
       : n = opts.n,
-        logn = _log2(opts.n),
-        intPoly = getIntPoly(_log2(opts.n)),
-        _floatPoly = _getFloatPoly(_log2(opts.n)) {
+        logn = log2(opts.n),
+        intPoly = getIntPoly(log2(opts.n)),
+        _floatPoly = _getFloatPoly(log2(opts.n)) {
     final fgCoder = _trimI8Coder(opts.fgBits, n);
     final fgLargeCoder = _trimI8Coder(opts.fgLargeBits, n);
     // 0x50 + logn || f || g || F

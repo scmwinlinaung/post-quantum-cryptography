@@ -54,7 +54,7 @@ const CASES = [];
 let n = 0;
 
 // Hash streams with varied chunk splits that straddle the 136/168-byte
-// Keccak rate boundaries (Dart impl vs @noble/hashes).
+// Keccak rate boundaries (TS impl vs the Dart twin).
 {
   const addCase = (algo, totalLen, outLen, splits) => {
     const msg = randomBytes(totalLen);

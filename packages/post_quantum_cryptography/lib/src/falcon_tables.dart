@@ -54,36 +54,38 @@ final double bnormMax = f64b(0x40d06d9a5fd8adac);
 
 // Discrete Gaussian chi table (Falcon Table 3.1 for N = 1024, q = 12289),
 // 2^63-scaled conditional tail thresholds; the first entry is P(x = 0).
-// Smaller dimensions reuse it by summing 2^(10 - logn) draws.
-final List<BigInt> gauss1024 = [
-  BigInt.from(1283868770400643928),
-  BigInt.from(6416574995475331444),
-  BigInt.from(4078260278032692663),
-  BigInt.from(2353523259288686585),
-  BigInt.from(1227179971273316331),
-  BigInt.from(575931623374121527),
-  BigInt.from(242543240509105209),
-  BigInt.from(91437049221049666),
-  BigInt.from(30799446349977173),
-  BigInt.from(9255276791179340),
-  BigInt.from(2478152334826140),
-  BigInt.from(590642893610164),
-  BigInt.from(125206034929641),
-  BigInt.from(23590435911403),
-  BigInt.from(3948334035941),
-  BigInt.from(586753615614),
-  BigInt.from(77391054539),
-  BigInt.from(9056793210),
-  BigInt.from(940121950),
-  BigInt.from(86539696),
-  BigInt.from(7062824),
-  BigInt.from(510971),
-  BigInt.from(32764),
-  BigInt.from(1862),
-  BigInt.from(94),
-  BigInt.from(4),
-  BigInt.from(0)
-];
+// Smaller dimensions reuse it by summing 2^(10 - logn) draws. Every value is
+// below 2^63, so it lives in a native Int64List — keygen compares against it
+// once per sample and BigInt boxing dominated that loop.
+final Int64List gauss1024 = Int64List.fromList([
+  1283868770400643928,
+  6416574995475331444,
+  4078260278032692663,
+  2353523259288686585,
+  1227179971273316331,
+  575931623374121527,
+  242543240509105209,
+  91437049221049666,
+  30799446349977173,
+  9255276791179340,
+  2478152334826140,
+  590642893610164,
+  125206034929641,
+  23590435911403,
+  3948334035941,
+  586753615614,
+  77391054539,
+  9056793210,
+  940121950,
+  86539696,
+  7062824,
+  510971,
+  32764,
+  1862,
+  94,
+  4,
+  0,
+]);
 
 // Falcon Table 3.1 RCDT values split into 24-bit limbs stored [high, mid,
 // low]: gaussian0() compares them against v0/v1/v2 in reverse order. The

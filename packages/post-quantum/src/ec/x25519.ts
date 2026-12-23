@@ -17,7 +17,7 @@
 // SECURITY.md; X-Wing's shared secrets are then hashed, but the scalar is
 // still worth protecting — do not use where timing side channels apply.
 
-import { abytes, copyBytes, randomBytes } from '../utils.js';
+import { abytes, bytesToNumberLE, copyBytes, randomBytes } from '../utils.js';
 
 const KEY_LEN = 32;
 
@@ -36,12 +36,8 @@ const modP = (a: bigint): bigint => {
   return r >= 0n ? r : r + P;
 };
 
-/** Little-endian unsigned integer from `bytes[start]`..`bytes[end]`. */
-function bytesToNumberLE(bytes: Uint8Array, start = 0, end = bytes.length): bigint {
-  let r = 0n;
-  for (let i = end - 1; i >= start; i--) r = (r << 8n) | BigInt(bytes[i]!);
-  return r;
-}
+// bytesToNumberLE comes from ../utils.js (same start/end signature the local
+// copy had).
 
 function numberToBytesLE(n: bigint, length: number): Uint8Array {
   const out = new Uint8Array(length);

@@ -398,12 +398,8 @@ class MlKem {
     );
   }
 
-  void _checkSecretKeyLength(Uint8List secretKey) {
-    if (secretKey.length != secretKeyLength) {
-      throw ArgumentError(
-          'secretKey must be $secretKeyLength bytes, got ${secretKey.length}');
-    }
-  }
+  void _checkSecretKeyLength(Uint8List secretKey) =>
+      assertLen(secretKey, secretKeyLength, 'secretKey'); // shared utils gate
 
   void _validateModulus(Uint8List publicKey, String fn) {
     if (publicKey.length != publicKeyLength) {

@@ -38,6 +38,16 @@ class AlgorithmInfo {
   final bool implemented;
 }
 
+/// Registry row by canonical name (`'ml-kem768'`, `'falcon512padded'`, …),
+/// or null when the name is unknown. Convenience lookup — consumers no longer
+/// hand-build a name→row map (which could drift from [algorithms]).
+AlgorithmInfo? algorithmByName(String name) {
+  for (final a in algorithms) {
+    if (a.name == name) return a;
+  }
+  return null;
+}
+
 /// Every algorithm across both releases (rows appear as phases land).
 const List<AlgorithmInfo> algorithms = [
   AlgorithmInfo(

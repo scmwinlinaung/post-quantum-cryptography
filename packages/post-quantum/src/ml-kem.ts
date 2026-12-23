@@ -15,7 +15,6 @@ import {
   bytesCoder,
   bytesEqual,
   cleanBytes,
-  copyBytes,
   type CoefCoder,
   randomBytes,
   splitCoder,
@@ -337,7 +336,9 @@ function createKyber(opts: KyberOpts): MLKEM {
   // FIPS 203 §7.3 modulus check: ek == ByteEncode12(ByteDecode12(ek)).
   const validateModulus = (publicKey: Uint8Array, fn: string) => {
     const eke = publicKey.subarray(0, 384 * opts.K);
-    const ek = KPKESecretCoder.encode(KPKESecretCoder.decode(copyBytes(eke)));
+    // decode never mutates its input and encode allocates fresh — no copy
+    // needed (matches the Dart twin, which decodes a view directly).
+    const ek = KPKESecretCoder.encode(KPKESecretCoder.decode(eke));
     const ok = bytesEqual(ek, eke);
     cleanBytes(ek);
     if (!ok) throw new Error(`ML-KEM.${fn}: wrong publicKey modulus`);
@@ -422,12 +423,15 @@ function createKyber(opts: KyberOpts): MLKEM {
   });
 }
 
-// FIPS 203 PRF_eta: SHAKE256(key || [nonce], dkLen).
+// FIPS 203 PRF_eta: SHAKE256(key || [nonce], dkLen). The single-byte nonce
+// rides in reusable scratch — PRF runs O(K) times per keygen/encapsulate.
+const PRF_NONCE = new Uint8Array(1);
 function shakePRF(dkLen: number, key: Uint8Array, nonce: number): Uint8Array {
+  PRF_NONCE[0] = nonce;
   return shake256
     .create({ dkLen })
     .update(key)
-    .update(new Uint8Array([nonce]))
+    .update(PRF_NONCE)
     .digest();
 }
 

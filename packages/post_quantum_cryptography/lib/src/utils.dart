@@ -4,13 +4,16 @@
 import 'dart:math';
 import 'dart:typed_data';
 
+/// One cached CSPRNG — constructing Random.secure() per call costs a
+/// syscall-backed object per keygen/encapsulate/sign.
+final Random _secureRandom = Random.secure();
+
 /// Cryptographically secure random bytes. Used by randomized keygen,
 /// hedged signing, and randomized encapsulation.
 Uint8List randomBytes(int n) {
-  final rng = Random.secure();
   final out = Uint8List(n);
   for (int i = 0; i < n; i++) {
-    out[i] = rng.nextInt(256);
+    out[i] = _secureRandom.nextInt(256);
   }
   return out;
 }
@@ -55,6 +58,32 @@ bool bytesEqual(Uint8List a, Uint8List b) {
     diff |= a[i] ^ b[i];
   }
   return diff == 0;
+}
+
+/// Asserts `bytes` has exactly [expected] elements.
+///
+/// Shared length gate for public API entry points (was inlined ~6×: ML-KEM
+/// key/secret lengths, ML-DSA/SLH-DSA/Falcon key and signature decoders).
+void assertLen(List<int> bytes, int expected, String name) {
+  if (bytes.length != expected) {
+    throw ArgumentError('$name must be $expected bytes, got ${bytes.length}');
+  }
+}
+
+/// FIPS 204 §5.3 / FIPS 205 §9.2 message formatting:
+/// `0x00 || len(ctx) || ctx || msg`, with the 255-byte context cap. Shared by
+/// ML-DSA and SLH-DSA (was one identical private copy in each).
+Uint8List formatContextMessage(Uint8List msg, Uint8List? ctx) {
+  final c = ctx ?? Uint8List(0);
+  if (c.length > 255) {
+    throw RangeError('context should be 255 bytes or less');
+  }
+  final out = Uint8List(2 + c.length + msg.length);
+  out[0] = 0;
+  out[1] = c.length;
+  out.setRange(2, 2 + c.length, c);
+  out.setRange(2 + c.length, out.length, msg);
+  return out;
 }
 
 /// Hex encoding for tests, cross-check output, and debugging.

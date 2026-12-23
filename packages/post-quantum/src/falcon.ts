@@ -55,6 +55,7 @@ import {
 import {
   abytes,
   bytesCoder,
+  bytesToNumberLE,
   cleanBytes,
   copyBytes,
   getMask,
@@ -229,14 +230,6 @@ const _64n = /* @__PURE__ */ BigInt(64);
 const MASK_63n = /* @__PURE__ */ BigInt("0x7fffffffffffffff");
 const MASK_32n = /* @__PURE__ */ BigInt("0xffffffff");
 
-/** BigInt from little-endian bytes (local zero-dep equivalent of the curves util). */
-function bytesToNumberLE(bytes: Uint8Array): bigint {
-  let out = _0n;
-  for (let i = bytes.length - 1; i >= 0; i--)
-    out = (out << 8n) | BigInt(bytes[i]!);
-  return out;
-}
-
 // --- Float core: Falcon's binary64 complex FFT -------------------------------
 
 type ComplexElm<T = number> = { re: T; im: T };
@@ -373,6 +366,12 @@ function getFloatPoly(logn: number) {
     brp: false,
   };
   const inv = 1.0 / N_COMPLEX;
+  // Transform closures built once per getFloatPoly call instead of per FFT
+  // invocation — FFT/iFFT run inside the signing hot loop (ffsampRec visits
+  // every tree node) and rebuilding FFTCore's closure per call wasted the
+  // roots-table lookup and options merge each time.
+  const fft = FFTCore(fComplex, { ...fftOpts, dit: false, roots: FFTCoreRoots[hn]! });
+  const ifft = FFTCore(fComplex, { ...fftOpts, dit: true, roots: FFTCoreRootsConj[hn]! });
   return {
     to: (f: FPoly): CPoly => ComplexArr.decode(Array.from(f)),
     from: (f: CPoly): FPoly => new Float64Array(ComplexArr.encode(f)),
@@ -391,16 +390,9 @@ function getFloatPoly(logn: number) {
       a.map((i, j) => fComplex.scale(i, b[j]!)),
     invNorm: (a: CPoly, b: CPoly): FPoly =>
       new Float64Array(a.map((i, j) => 1.0 / fComplex.magSqSum(i, b[j]!))),
-    FFT: (f: CPoly): CPoly =>
-      FFTCore(fComplex, { ...fftOpts, dit: false, roots: FFTCoreRoots[hn]! })(
-        f,
-      ),
+    FFT: (f: CPoly): CPoly => fft(f),
     iFFT(f: CPoly): CPoly {
-      FFTCore(fComplex, {
-        ...fftOpts,
-        dit: true,
-        roots: FFTCoreRootsConj[hn]!,
-      })(f);
+      ifft(f);
       for (let i = 0; i < f.length; i++) f[i] = fComplex.scale(f[i]!, inv);
       return f;
     },
@@ -567,8 +559,8 @@ const headerCoder = <T>(
       return out;
     },
     decode(data: Uint8Array): T {
-      if (data[0] !== tag)
-        throw new Error(`wrong tag: expected ${tag}, got 0x${data[0]}`);
+      if (data.length < 1 || data[0] !== tag)
+        throw new Error(`wrong tag: expected ${tag}, got 0x${data[0]?.toString(16) ?? "eof"}`);
       return restCoder.decode(data.subarray(1));
     },
   };

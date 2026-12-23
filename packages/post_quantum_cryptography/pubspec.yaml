@@ -3,7 +3,7 @@ description: >-
   Pure-Dart post-quantum crypto: ML-KEM (FIPS 203), ML-DSA (FIPS 204),
   SLH-DSA (FIPS 205), Falcon round 3, X-Wing hybrid, X25519, SHA-3/SHAKE,
   SHA-2/HMAC. Zero dependencies.
-version: 0.3.0
+version: 0.3.1
 homepage: https://scmwinlinaung.github.io/post-quantum-cryptography/
 repository: https://github.com/scmwinlinaung/post-quantum-cryptography/tree/main/packages/post_quantum_cryptography
 issue_tracker: https://github.com/scmwinlinaung/post-quantum-cryptography/issues

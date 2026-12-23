@@ -47,6 +47,7 @@ node scripts/fetch-vectors.mjs    # vendor official test vectors into vectors/
 npm test -w @winlinaung/post-quantum
 cd packages/post_quantum_cryptography && dart pub get && dart test --test-randomize-ordering-seed=random
 node scripts/cross-check.mjs      # Dart == JS byte-for-byte proof
+node scripts/bench-ts.mjs         # TS benchmarks (build dist first)
 node scripts/check-registry-parity.mjs
 ```
 

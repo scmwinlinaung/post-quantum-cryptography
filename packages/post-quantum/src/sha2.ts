@@ -2,8 +2,8 @@
 // implementation, a line-for-line twin of the Dart package's
 // lib/src/hashes/sha2.dart. SHA-512 works over hi/lo 32-bit word pairs
 // (JS Numbers cannot hold u64 words exactly); SHA-256 over plain 32-bit
-// words. Both are differential-tested against @noble/hashes (devDependency
-// oracle) and pinned by the cross-language golden fixtures.
+// words. Both are pinned by the committed CAVP/ACVP vectors and the
+// cross-language golden fixtures.
 //
 // The public surface mirrors the owned hash.ts conventions plus the
 // streaming hooks SLH-DSA's SHA2 contexts need: `.create()`, `.update()`,
@@ -13,8 +13,8 @@
 // Round / IV constants are derived at import from the FIPS 180-4
 // definitions — the first 32/64 fractional bits of the cube/square roots of
 // the first primes — rather than shipped as literal tables, so the derivation
-// itself is the checkable source. The digests are gated by the
-// @noble/hashes differential and RFC 6234 vectors in the test suite.
+// itself is the checkable source. The digests are gated by the committed
+// NIST ACVP groups and RFC 6234 vectors in the test suite.
 
 /** floor(p^(1/3) * 2^bits) via integer Newton iteration (exact). */
 function icbrt(p: number, bits: number): bigint {
@@ -153,13 +153,13 @@ export class Sha256 {
       // Fill the partial block first.
       const take = this.blockLen - this.bufferPos;
       this.buffer.set(data.subarray(0, take), this.bufferPos);
-      sha256Compress(this.S, this.blockWords(this.buffer));
+      sha256Compress(this.S, this.blockWords(this.buffer, 0));
       this.totalLen += this.blockLen;
       this.bufferPos = 0;
       offset = take;
     }
     while (offset + this.blockLen <= data.length) {
-      sha256Compress(this.S, this.blockWords(data.subarray(offset, offset + this.blockLen)));
+      sha256Compress(this.S, this.blockWords(data, offset));
       this.totalLen += this.blockLen;
       offset += this.blockLen;
     }
@@ -170,9 +170,13 @@ export class Sha256 {
     return this;
   }
 
-  private blockWords(block: Uint8Array): Int32Array {
-    const W = new Int32Array(16);
-    const view = new DataView(block.buffer, block.byteOffset, block.byteLength);
+  // Per-instance message-schedule scratch — reused across blocks instead of
+  // a fresh Int32Array per 64-byte compression.
+  private readonly W = new Int32Array(16);
+
+  private blockWords(data: Uint8Array, start: number): Int32Array {
+    const view = new DataView(data.buffer, data.byteOffset + start, this.blockLen);
+    const W = this.W;
     for (let i = 0; i < 16; i++) W[i] = view.getInt32(i * 4, false);
     return W;
   }
@@ -189,7 +193,7 @@ export class Sha256 {
     if (this.bufferPos + 9 > this.blockLen) {
       // Terminator does not fit: pad this block, compress, pad another.
       for (let i = this.bufferPos + 1; i < this.blockLen; i++) this.buffer[i] = 0;
-      sha256Compress(this.S, this.blockWords(this.buffer));
+      sha256Compress(this.S, this.blockWords(this.buffer, 0));
       this.buffer.fill(0);
       const view2 = new DataView(this.buffer.buffer);
       view2.setUint32(this.blockLen - 4, lastWord, false);
@@ -199,7 +203,7 @@ export class Sha256 {
       view.setUint32(this.blockLen - 8, 0, false);
       view.setUint32(this.blockLen - 4, lastWord, false);
     }
-    sha256Compress(this.S, this.blockWords(this.buffer));
+    sha256Compress(this.S, this.blockWords(this.buffer, 0));
     const outView = new DataView(out.buffer, out.byteOffset, out.byteLength);
     for (let i = 0; i < 8; i++) outView.setUint32(i * 4, this.S[i]! >>> 0, false);
   }
@@ -264,7 +268,7 @@ function sha512Compress(S: Int32Array, Wh: Uint32Array, Wl: Uint32Array): void {
     const S1h = (Eh >>> 14) ^ (El << 18) ^ (Eh >>> 18) ^ (El << 14) ^ (Eh << 23) ^ (El >>> 9);
     const S1l = (Eh << 18) ^ (El >>> 14) ^ (Eh << 14) ^ (El >>> 18) ^ (Eh >>> 9) ^ (El << 23);
     const t1l =
-      (Hl >>> 0) + SHA512_K[2 * i]! * 0 + SHA512_K[2 * i + 1]! + Wl[j]! +
+      (Hl >>> 0) + SHA512_K[2 * i + 1]! + Wl[j]! +
       ((Gl ^ (El & (Fl ^ Gl))) >>> 0) + (S1l >>> 0);
     const T1h =
       Hh + SHA512_K[2 * i]! + Wh[j]! + (Gh ^ (Eh & (Fh ^ Gh))) + S1h;
@@ -338,14 +342,13 @@ export class Sha512 {
     if (this.bufferPos > 0 && this.bufferPos + data.length >= this.blockLen) {
       const take = this.blockLen - this.bufferPos;
       this.buffer.set(data.subarray(0, take), this.bufferPos);
-      this.compressBuffer();
+      this.compressBuffer(this.buffer, 0);
       this.totalLen += this.blockLen;
       this.bufferPos = 0;
       offset = take;
     }
     while (offset + this.blockLen <= data.length) {
-      this.buffer.set(data.subarray(offset, offset + this.blockLen), 0);
-      this.compressBuffer();
+      this.compressBuffer(data, offset);
       this.totalLen += this.blockLen;
       offset += this.blockLen;
     }
@@ -356,10 +359,15 @@ export class Sha512 {
     return this;
   }
 
-  private compressBuffer(): void {
-    const view = new DataView(this.buffer.buffer, this.buffer.byteOffset, this.buffer.byteLength);
-    const Wh = new Uint32Array(16);
-    const Wl = new Uint32Array(16);
+  // Per-instance message-schedule scratch — reused across blocks instead of
+  // fresh Uint32Arrays per 128-byte compression.
+  private readonly Wh = new Uint32Array(16);
+  private readonly Wl = new Uint32Array(16);
+
+  private compressBuffer(data: Uint8Array, start: number): void {
+    const view = new DataView(data.buffer, data.byteOffset + start, this.blockLen);
+    const Wh = this.Wh;
+    const Wl = this.Wl;
     for (let i = 0; i < 16; i++) {
       Wh[i] = view.getUint32(i * 8, false);
       Wl[i] = view.getUint32(i * 8 + 4, false);
@@ -377,7 +385,7 @@ export class Sha512 {
     this.buffer[this.bufferPos] = 0x80;
     if (this.bufferPos + 17 > this.blockLen) {
       for (let i = this.bufferPos + 1; i < this.blockLen; i++) this.buffer[i] = 0;
-      this.compressBuffer();
+      this.compressBuffer(this.buffer, 0);
       this.buffer.fill(0);
     } else {
       for (let i = this.bufferPos + 1; i < this.blockLen - 16; i++) this.buffer[i] = 0;
@@ -387,7 +395,7 @@ export class Sha512 {
     view.setUint32(this.blockLen - 12, 0, false);
     view.setUint32(this.blockLen - 8, bitsHigh, false);
     view.setUint32(this.blockLen - 4, bitsLow, false);
-    this.compressBuffer();
+    this.compressBuffer(this.buffer, 0);
     const outView = new DataView(out.buffer, out.byteOffset, out.byteLength);
     for (let i = 0; i < 16; i++) outView.setUint32(i * 4, this.S[i]! >>> 0, false);
   }

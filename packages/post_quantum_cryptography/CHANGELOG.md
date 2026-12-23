@@ -1,5 +1,45 @@
 # Changelog
 
+## 0.3.1
+
+- **Faster SHA-2** — block compresses read through a view created once per
+  `update()` call and reuse the message-schedule scratch (~+3% SHA-256,
+  ~+5% SHA-512 on 1 KiB inputs). A keccak scratch-hoisting experiment
+  measured ~2-3% slower on the Dart VM (JIT alias analysis) and was
+  reverted — output-neutral either way, benchmarked before kept.
+- **Faster ML-DSA sign/verify** — fused NTT multiply-accumulate
+  (`_polyMulAdd`) replaces `_polyAdd(_multiplyNTTs(...))` intermediates on
+  the hot paths; HighBits/LowBits run as whole-poly loops instead of lazy
+  `map` iterables; SLH-DSA treehash merges copy via `setRange` offsets.
+- **Faster Falcon keygen** — the Gaussian sampler now draws through a
+  reusable buffer and compares native `int` lanes instead of boxing ~1024
+  BigInt comparisons per draw; the chi table is an `Int64List`.
+- **Misc micro-optimizations**: one cached `Random.secure()` generator,
+  cached `log2(N)` in the CRYSTALS NTT.
+- **API additions (non-breaking)**: streaming SHA-3 (`Sha3.sha3_256()` /
+  `384` / `512` with chainable `update` and one-shot `digest` — the Dart
+  twin of the TS `Keccak` class), `algorithmByName(name)` registry lookup,
+  and `KeccakSponge` is now exported (bit-level absorb, mirrors the TS
+  twin). Injectable randomness was already covered by existing opt-in
+  parameters (`keygen(seed)`, Falcon's `random` hook, `extraEntropy`).
+- **Twin-parity fix in `_useHint`**: `(r1 - 1) % m` could return `-1`
+  instead of `m - 1` when `r1 == 0` (Dart's sign-of-dividend `%`). Now
+  wraps like the TS twin's `crystals.mod` always did — unreachable via
+  verified vectors, defensive against crafted inputs.
+- **Cleanup & dedup**: shared `assertLen` and `formatContextMessage`
+  helpers (were duplicated across ML-KEM/ML-DSA/SLH-DSA/Falcon), one
+  public `log2` (was private copies in crystals and falcon), removed the
+  falcon-local `bytesToNumberLE`.
+- **New tests**: 62 committed bit-level Keccak KATs (extracted verbatim
+  from the vendored NIST CAVP ShortMsgKAT files — the absorbFinal spill
+  paths stay covered even when `vectors/` is not fetched), utils/streaming
+  edge tests, Falcon padded-mode negative paths (non-zero padding tail,
+  detached tag mismatch).
+- **Benchmarks**: `dart run bench.dart` (median ops/sec over keccak/sha2/
+  ML-KEM/ML-DSA/SLH-DSA/Falcon hot paths).
+- Output compatibility: every operation is byte-for-byte identical to
+  0.3.0 (golden fixtures and the cross-language sweep unchanged and green).
+
 ## 0.3.0
 
 - **Falcon signatures (round 3)** — all four parameter sets: `falcon512`,

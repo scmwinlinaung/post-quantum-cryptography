@@ -110,7 +110,8 @@ byte-for-byte cross-language checks):
 - **v0.2.0**: SLH-DSA (all 12 variants) + SHA-256/SHA-512/HMAC
 - **v0.3.0**: Falcon-512/1024 + padded (round 3)
 - **v0.4.0** *(planned)*: P-256/P-384 curve-growing hybrids
-- **later** *(planned)*: HQC
+- **later** *(planned)*: HashML-DSA (FIPS 204 §5.4 pre-hash), externalMu,
+  FN-DSA (FIPS 206, when final), HQC
 
 ## Key & artifact sizes
 

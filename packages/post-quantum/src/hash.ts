@@ -13,6 +13,8 @@
 // u64 lanes exactly; BigInt is unambiguous and the committed KATs gate
 // correctness. Not constant-time.
 
+import { concatBytes } from "./utils.js";
+
 const MASK64 = (1n << 64n) - 1n;
 
 /** Round constants for Keccak-f[1600]. */
@@ -40,11 +42,22 @@ function rotl(v: bigint, n: number): bigint {
   return ((v << BigInt(n)) | (v >> BigInt(64 - n))) & MASK64;
 }
 
+// Permutation scratch. JS runs this code single-threaded, so module-level
+// buffers are safe — and hoisting them out of keccakF1600 removes three
+// allocations from the hottest function in the package (every SHA-3/SHAKE
+// absorb/squeeze block runs the 24-round loop).
+const SCRATCH_B = new BigUint64Array(25);
+const SCRATCH_C = new BigUint64Array(5);
+const SCRATCH_D = new BigUint64Array(5);
+// 8-byte dump scratch for squeezes whose length isn't lane-aligned.
+const SCRATCH_HEAD = new Uint8Array(8);
+const SCRATCH_HEAD_VIEW = new DataView(SCRATCH_HEAD.buffer);
+
 /** Applies the 24-round Keccak-f[1600] permutation to `state` in place. */
 export function keccakF1600(state: BigUint64Array): void {
-  const b = new BigUint64Array(25);
-  const c = new BigUint64Array(5);
-  const d = new BigUint64Array(5);
+  const b = SCRATCH_B;
+  const c = SCRATCH_C;
+  const d = SCRATCH_D;
   for (let round = 0; round < 24; round++) {
     // theta
     for (let x = 0; x < 5; x++) {
@@ -79,31 +92,24 @@ export function keccakF1600(state: BigUint64Array): void {
   }
 }
 
-function laneView(bytes: Uint8Array): DataView {
-  return new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-}
-
-/** Absorb `laneCount` little-endian lanes of `bytes[start..]` and permute. */
-function absorbBlock(state: BigUint64Array, bytes: Uint8Array, start: number, laneCount: number): void {
-  const view = laneView(bytes);
+/** XOR `laneCount` little-endian lanes from `view` into the state and permute. */
+function absorbBlock(state: BigUint64Array, view: DataView, laneCount: number): void {
   for (let i = 0; i < laneCount; i++) {
-    state[i] = (state[i]! ^ view.getBigUint64(start + i * 8, true)) & MASK64;
+    state[i] = (state[i]! ^ view.getBigUint64(i * 8, true)) & MASK64;
   }
   keccakF1600(state);
 }
 
-/** Dump the state's head lanes little-endian into `out[start..start+n]`. */
-function dumpStateBytes(state: BigUint64Array, out: Uint8Array, start: number, n: number): void {
-  const view = laneView(out);
+/** Dump the state's head lanes little-endian into `view` covering `n` bytes. */
+function dumpStateBytes(state: BigUint64Array, view: DataView, out: Uint8Array, n: number): void {
   const lanes = Math.floor(n / 8);
   for (let i = 0; i < lanes; i++) {
-    view.setBigUint64(start + i * 8, state[i]!, true);
+    view.setBigUint64(i * 8, state[i]!, true);
   }
   const rest = n - lanes * 8;
   if (rest > 0) {
-    const head = new Uint8Array(8);
-    laneView(head).setBigUint64(0, state[lanes]!, true);
-    out.set(head.subarray(0, rest), start + lanes * 8);
+    SCRATCH_HEAD_VIEW.setBigUint64(0, state[lanes]!, true);
+    out.set(SCRATCH_HEAD.subarray(0, rest), lanes * 8);
   }
 }
 
@@ -118,11 +124,14 @@ function computeDomainBits(domain: number): number {
  * arbitrary length. Create a fresh instance per message — instances are not
  * resettable by design.
  */
-class KeccakSponge {
+export class KeccakSponge {
   readonly rate: number;
   readonly domain: number;
   readonly state = new BigUint64Array(25);
   private readonly buffer: Uint8Array;
+  // Little-endian lane views — created once instead of per absorbed/squeezed block.
+  private readonly bufferView: DataView;
+  private readonly squeezeBufView: DataView;
   private bufferLen = 0;
   private finalized = false;
   // Squeezing position within the current output block, and whether the
@@ -140,7 +149,9 @@ class KeccakSponge {
     this.rate = rateBytes;
     this.domain = domainByte;
     this.buffer = new Uint8Array(rateBytes);
+    this.bufferView = new DataView(this.buffer.buffer);
     this.squeezeBuf = new Uint8Array(rateBytes);
+    this.squeezeBufView = new DataView(this.squeezeBuf.buffer);
     this.squeezePos = rateBytes;
   }
 
@@ -154,7 +165,7 @@ class KeccakSponge {
       this.bufferLen += take;
       offset += take;
       if (this.bufferLen === this.rate) {
-        absorbBlock(this.state, this.buffer, 0, this.rate / 8);
+        absorbBlock(this.state, this.bufferView, this.rate / 8);
         this.bufferLen = 0;
       }
     }
@@ -186,7 +197,7 @@ class KeccakSponge {
       this.buffer[this.bufferLen] = this.domain;
       for (let i = this.bufferLen + 1; i < rate; i++) this.buffer[i] = 0;
       this.buffer[rate - 1] = this.buffer[rate - 1]! | 0x80;
-      absorbBlock(this.state, this.buffer, 0, rate / 8);
+      absorbBlock(this.state, this.bufferView, rate / 8);
       return;
     }
     // Partial byte: message bits are packed LSB-first; (0x06 << rem) places
@@ -204,11 +215,11 @@ class KeccakSponge {
     const crosses = this.bufferLen === rate - 1 && rem + domainBits >= 8;
     if (crosses) {
       this.buffer[this.bufferLen] = merged;
-      absorbBlock(this.state, this.buffer, 0, rate / 8);
+      absorbBlock(this.state, this.bufferView, rate / 8);
       this.buffer[0] = spill;
       for (let i = 1; i < rate; i++) this.buffer[i] = 0;
       this.buffer[rate - 1] = this.buffer[rate - 1]! | 0x80;
-      absorbBlock(this.state, this.buffer, 0, rate / 8);
+      absorbBlock(this.state, this.bufferView, rate / 8);
       return;
     }
     this.buffer[this.bufferLen] = merged;
@@ -217,7 +228,7 @@ class KeccakSponge {
       for (let i = this.bufferLen + 2; i < rate; i++) this.buffer[i] = 0;
     }
     this.buffer[rate - 1] = this.buffer[rate - 1]! | 0x80;
-    absorbBlock(this.state, this.buffer, 0, rate / 8);
+    absorbBlock(this.state, this.bufferView, rate / 8);
   }
 
   /** Squeezes exactly `out.length` bytes, continuing the output stream. */
@@ -228,7 +239,7 @@ class KeccakSponge {
       if (this.squeezePos === this.rate) {
         if (this.needsPermute) keccakF1600(this.state);
         this.needsPermute = true;
-        dumpStateBytes(this.state, this.squeezeBuf, 0, this.rate);
+        dumpStateBytes(this.state, this.squeezeBufView, this.squeezeBuf, this.rate);
         this.squeezePos = 0;
       }
       const take = Math.min(this.rate - this.squeezePos, out.length - offset);
@@ -304,18 +315,11 @@ export class Keccak {
   }
 }
 
+// Sha3Fn's one-shot absorbs the concatenation of its messages — concatBytes
+// with the single-message fast path folded in (was a local `first` copy).
 function first(...msgs: Uint8Array[]): Uint8Array {
   if (msgs.length === 1) return msgs[0]!;
-  // Multi-message calls absorb sequentially; concat avoids streaming here.
-  let len = 0;
-  for (const m of msgs) len += m.length;
-  const out = new Uint8Array(len);
-  let off = 0;
-  for (const m of msgs) {
-    out.set(m, off);
-    off += m.length;
-  }
-  return out;
+  return concatBytes(...msgs);
 }
 
 type Sha3Fn = {
@@ -325,7 +329,10 @@ type Sha3Fn = {
 };
 
 type ShakeFn = {
-  (msg?: Uint8Array, opts?: { dkLen?: number }): Uint8Array;
+  // One-shot requires an output length: the runtime throws without dkLen, so
+  // the type must not pretend the call is legal. Streaming via .create()
+  // keeps dkLen optional (length is then required at digest() time).
+  (msg: Uint8Array, opts: { dkLen: number }): Uint8Array;
   blockLen: number;
   create(opts?: { dkLen?: number }): Keccak;
 };
@@ -342,9 +349,9 @@ function wrapSha3(blockLen: number, outLen: number): Sha3Fn {
 }
 
 function wrapShake(blockLen: number): ShakeFn {
-  const fn = ((msg?: Uint8Array, opts?: { dkLen?: number }) => {
-    const h = new Keccak(blockLen, 0x1f, opts?.dkLen);
-    if (msg !== undefined) h.update(msg);
+  const fn = ((msg: Uint8Array, opts: { dkLen: number }) => {
+    const h = new Keccak(blockLen, 0x1f, opts.dkLen);
+    h.update(msg);
     return h.digest();
   }) as ShakeFn;
   fn.blockLen = blockLen;

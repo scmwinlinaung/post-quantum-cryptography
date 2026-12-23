@@ -112,7 +112,29 @@ export function asciiToBytes(ascii: string): Uint8Array {
 
 /** Detached copy. */
 export function copyBytes(bytes: Uint8Array): Uint8Array {
-  return Uint8Array.from(bytes);
+  return bytes.slice();
+}
+
+/** Bigint from little-endian `bytes[start..end)` (was local in falcon/x25519). */
+export function bytesToNumberLE(bytes: Uint8Array, start = 0, end = bytes.length): bigint {
+  let r = 0n;
+  for (let i = end - 1; i >= start; i--) r = (r << 8n) | BigInt(bytes[i]!);
+  return r;
+}
+
+/** Bigint from big-endian bytes (was local in slh-dsa). */
+export function bytesToNumberBE(bytes: Uint8Array): bigint {
+  let r = 0n;
+  for (const b of bytes) r = (r << 8n) | BigInt(b);
+  return r;
+}
+
+/** Big-endian encoding of a u32 into exactly `length` bytes (was local in slh-dsa). */
+export function numberToBytesBE(n: number, length: number): Uint8Array {
+  const out = new Uint8Array(length);
+  let v = n;
+  for (let i = length - 1; i >= 0; i--, v >>>= 8) out[i] = v & 0xff;
+  return out;
 }
 
 /** Best-effort wipe of buffers, arrays of buffers, undefined and null. */

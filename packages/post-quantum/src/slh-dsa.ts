@@ -23,8 +23,10 @@ import { hmac, sha256, sha512, Sha256, Sha512 } from './sha2.js';
 import {
   abytes,
   bytesCoder,
+  bytesToNumberBE,
   bytesEqual,
   cleanBytes,
+  numberToBytesBE,
   copyBytes,
   concatBytes,
   getMask,
@@ -119,21 +121,8 @@ function base2b(outLen: number, b: number): (bytes: Uint8Array) => Uint32Array {
   };
 }
 
-function bytesToNumberBE(bytes: Uint8Array): bigint {
-  let out = 0n;
-  for (const b of bytes) out = (out << 8n) | BigInt(b);
-  return out;
-}
-
 function getMaskBig(bits: number): bigint {
   return (1n << BigInt(bits)) - 1n; // 4 -> 0b1111
-}
-
-function numberToBytesBE(n: number, len: number): Uint8Array {
-  const out = new Uint8Array(len);
-  let v = n;
-  for (let i = len - 1; i >= 0; i--, v >>>= 8) out[i] = v & 0xff;
-  return out;
 }
 
 /** SLH-DSA signer; the SHA2/SHAKE pair of a Table 2 row instantiates it. */
@@ -746,3 +735,6 @@ export const slh_dsa_shake_192f: SlhDsa = /* @__PURE__ */ gen(PARAMS['192f']!, S
 export const slh_dsa_shake_256s: SlhDsa = /* @__PURE__ */ gen(PARAMS['256s']!, SHAKE_SIMPLE);
 /** SLH-DSA-SHAKE-256f: n=32, h=68, d=17, k=35, a=9; sig 49856 B. */
 export const slh_dsa_shake_256f: SlhDsa = /* @__PURE__ */ gen(PARAMS['256f']!, SHAKE_SIMPLE);
+
+/** Parameter sets by name ('128s' … '256f') — public read-only view. */
+export const SLH_DSA_PARAMS: Record<string, SlhParams> = PARAMS;

@@ -502,4 +502,33 @@ describe("falcon encoding conventions (M6)", () => {
       falcon512.sign(msg, keys.secretKey, { context: new Uint8Array(1) }),
     ).toThrow("context is not supported");
   });
+
+  it("padded negative: non-zero padding tail is rejected", () => {
+    const keys = falcon512padded.keygen(new Uint8Array(48).fill(7));
+    const msg = new Uint8Array([9, 8, 7]);
+    const sig = falcon512padded.sign(msg, keys.secretKey, {
+      extraEntropy: false,
+    });
+    expect(sig.length).toBe(666);
+    expect(falcon512padded.verify(sig, msg, keys.publicKey)).toBe(true);
+    // Deterministic signature → stable s2 length, so trailing bytes are
+    // guaranteed padding. A flip in the fixed-size tail region (padding OR
+    // s2 data) must be rejected either way.
+    const tampered = Uint8Array.from(sig);
+    tampered[tampered.length - 1] = 0x01;
+    expect(falcon512padded.verify(tampered, msg, keys.publicKey)).toBe(false);
+    const tampered2 = Uint8Array.from(sig);
+    tampered2[tampered2.length - 40] = 0x80;
+    expect(falcon512padded.verify(tampered2, msg, keys.publicKey)).toBe(false);
+  });
+
+  it("seal/open negative: detached tag mismatch folds into open() error", () => {
+    const keys = falcon512padded.keygen(new Uint8Array(48).fill(8));
+    const msg = new Uint8Array([1]);
+    const sealed = falcon512padded.attached.seal(msg, keys.secretKey);
+    expect(falcon512padded.attached.open(sealed, keys.publicKey)!).toEqual(msg);
+    const wrongTag = Uint8Array.from(sealed);
+    wrongTag[0] = (wrongTag[0] ?? 0) ^ 0xff;
+    expect(() => falcon512padded.attached.open(wrongTag, keys.publicKey)).toThrow();
+  });
 });

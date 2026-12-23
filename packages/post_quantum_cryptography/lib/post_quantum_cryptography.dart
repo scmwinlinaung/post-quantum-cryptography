@@ -28,6 +28,7 @@
 library;
 
 export 'src/falcon.dart';
+export 'src/hashes/keccak.dart' show KeccakSponge;
 export 'src/hashes/sha2.dart';
 export 'src/hashes/sha3.dart';
 export 'src/hashes/shake.dart';

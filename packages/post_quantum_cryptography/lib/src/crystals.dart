@@ -53,6 +53,10 @@ class Crystals {
   /// (a Uint16List silently truncates every entry).
   final Int32List nttZetas;
 
+  /// log2(N), computed once — `_fftCore` runs per NTT call and the loop form
+  /// of [log2] was re-derived every time.
+  int? _log2Cached;
+
   static Int32List _computeZetas(int n, int root, int q, int brvBits) {
     final out = Int32List(n);
     for (int i = 0; i < n; i++) {
@@ -124,7 +128,7 @@ class Crystals {
 
   void _fftCore(List<int> values, {required bool dit}) {
     final n = N;
-    final bits = _log2(n);
+    final bits = _log2Cached ??= log2(n);
     final skipStages = isKyber ? 1 : 0;
     // isDit = dit !== invertButterflies (invertButterflies is always true).
     final isDit = dit != true;
@@ -167,7 +171,9 @@ class Crystals {
   }
 }
 
-int _log2(int n) {
+/// floor(log2(n)) for powers of two. Public so falcon.dart reuses it instead
+/// of carrying an identical private copy.
+int log2(int n) {
   int l = 0;
   while (1 << (l + 1) <= n) {
     l++;

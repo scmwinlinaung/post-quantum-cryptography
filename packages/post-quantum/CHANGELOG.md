@@ -1,5 +1,47 @@
 # Changelog
 
+## 0.3.1
+
+- **Faster SHA-2** — the message-schedule W buffers and the block view are
+  now reused across compression blocks instead of allocated per block
+  (~+11% SHA-256, ~+4% SHA-512 throughput on 1 KiB inputs; SLH-DSA `*f`
+  variants hash megabytes per signature). Keccak permutation scratch is
+  hoisted to module level (neutral-to-positive; kept for the cleaner
+  allocation profile).
+- **Faster ML-DSA sign/verify** — fused NTT multiply-accumulate
+  (`polyMulAdd`) replaces `polyAdd(MultiplyNTTs(...))` intermediates on the
+  hot paths, and HighBits/LowBits run as whole-poly loops instead of
+  per-coefficient `map` closures.
+- **Faster Falcon sign** — the FFT/iFFT transform closures are built once
+  per parameter-set instance instead of rebuilt on every FFT call inside
+  the signing hot loop.
+- **Misc micro-optimizations**: `copyBytes` uses `slice()`, the ML-KEM
+  modulus check no longer copies the public key, `shakePRF`'s nonce byte
+  rides in reusable scratch.
+- **API additions (non-breaking)**: streaming SHA-3 was already exposed via
+  `sha3_*.create()`; the registry now ships `algorithmByName(name)`; the
+  ML-DSA/SLH-DSA frozen parameter tables are exported as `ML_DSA_PARAMS` /
+  `SLH_DSA_PARAMS`; `KeccakSponge` is exported for bit-level absorb
+  (mirrors the Dart twin's export).
+- **Type fix**: one-shot `shake256(msg, opts)` now requires `{ dkLen }` in
+  its type — the runtime always required it; the type no longer pretends
+  otherwise.
+- **Cleanup**: removed a duplicate z-norm check in ML-DSA verify (z is never
+  mutated between the two sites), a dead `SHA512_K[i] * 0` term in the
+  SHA-512 round loop, a dead `abytes` re-check on an internally-fixed digest,
+  an empty-buffer mislabeled decode error in the Falcon header coder, and
+  stale doc comments (noble devDependency oracle references).
+- **Deduplication**: `bytesToNumberLE`/`bytesToNumberBE`/`numberToBytesBE`
+  consolidated into `utils` (were local copies in falcon/x25519/slh-dsa);
+  `hash.ts`'s one-shot concatenation reuses `concatBytes`.
+- **New tests**: 62 committed bit-level Keccak KATs (extracted verbatim from
+  the vendored NIST CAVP ShortMsgKAT files — the absorbFinal spill paths
+  stay covered even when `vectors/` is not fetched), `utils` unit tests
+  (masks, coders, opts validation, number/bytes helpers), Falcon padded-mode
+  negative paths (non-zero padding tail, detached tag mismatch).
+- Output compatibility: every operation is byte-for-byte identical to 0.3.0
+  (golden fixtures and the cross-language sweep unchanged and green).
+
 ## 0.3.0
 
 - **Falcon signatures (round 3)** — all four parameter sets: `falcon512`,

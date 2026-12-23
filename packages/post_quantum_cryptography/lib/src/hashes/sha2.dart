@@ -181,23 +181,24 @@ class Sha256 implements Sha2Base {
   @override
   Sha256 update(Uint8List data) {
     if (_finished) throw StateError('sha256: digest was already called');
+    final dataView = ByteData.sublistView(data);
     int offset = 0;
     if (_bufferPos > 0 && _bufferPos + data.length >= blockLen) {
       final take = blockLen - _bufferPos;
       _buffer.setRange(_bufferPos, _bufferPos + take, data);
-      _compress(_buffer);
+      _compress(_bufferView, 0);
       _totalLen += blockLen;
       _bufferPos = 0;
       offset = take;
     }
     while (offset + blockLen <= data.length) {
-      _compress(data.sublist(offset, offset + blockLen));
+      _compress(dataView, offset);
       _totalLen += blockLen;
       offset += blockLen;
     }
     if (offset < data.length) {
-      _buffer.setRange(_bufferPos, _bufferPos + (data.length - offset),
-          data.sublist(offset));
+      _buffer.setRange(
+          _bufferPos, _bufferPos + (data.length - offset), data, offset);
       _bufferPos += data.length - offset;
     }
     return this;
@@ -205,12 +206,17 @@ class Sha256 implements Sha2Base {
 
   static final Uint32List _wScratch = Uint32List(16);
 
-  /// Loads `block` big-endian into the 16-word scratch and compresses.
-  void _compress(Uint8List block) {
-    final view = ByteData.sublistView(block);
+  // One view over [_buffer] for the life of the instance — block compresses
+  // read through it instead of rebuilding views per block.
+  late final ByteData _bufferView = ByteData.sublistView(_buffer);
+
+  /// Loads 64 bytes from `view[start..]` big-endian into the 16-word scratch
+  /// and compresses. The view is created once per [update] call — no
+  /// per-block copies or view objects.
+  void _compress(ByteData view, int start) {
     final w = _wScratch;
     for (int i = 0; i < 16; i++) {
-      w[i] = view.getUint32(i * 4, Endian.big);
+      w[i] = view.getUint32(start + i * 4, Endian.big);
     }
     _sha256Compress(_s, w);
   }
@@ -233,7 +239,7 @@ class Sha256 implements Sha2Base {
       for (int i = _bufferPos + 1; i < blockLen; i++) {
         _buffer[i] = 0;
       }
-      _compress(_buffer);
+      _compress(_bufferView, 0);
       _buffer.fillRange(0, blockLen, 0);
       view.setUint32(blockLen - 4, lastWord, Endian.big);
     } else {
@@ -243,7 +249,7 @@ class Sha256 implements Sha2Base {
       view.setUint32(blockLen - 8, 0, Endian.big);
       view.setUint32(blockLen - 4, lastWord, Endian.big);
     }
-    _compress(_buffer);
+    _compress(_bufferView, 0);
     final outView = ByteData.sublistView(out);
     for (int i = 0; i < 8; i++) {
       outView.setUint32(i * 4, _s[i], Endian.big);
@@ -358,34 +364,42 @@ class Sha512 implements Sha2Base {
   @override
   Sha512 update(Uint8List data) {
     if (_finished) throw StateError('sha512: digest was already called');
+    final dataView = ByteData.sublistView(data);
     int offset = 0;
     if (_bufferPos > 0 && _bufferPos + data.length >= blockLen) {
       final take = blockLen - _bufferPos;
       _buffer.setRange(_bufferPos, _bufferPos + take, data);
-      _compressBuffer();
+      _compressBuffer(_bufferView, 0);
       _totalLen += blockLen;
       _bufferPos = 0;
       offset = take;
     }
     while (offset + blockLen <= data.length) {
-      _buffer.setRange(0, blockLen, data.sublist(offset, offset + blockLen));
-      _compressBuffer();
+      _compressBuffer(dataView, offset);
       _totalLen += blockLen;
       offset += blockLen;
     }
     if (offset < data.length) {
-      _buffer.setRange(_bufferPos, _bufferPos + (data.length - offset),
-          data.sublist(offset));
+      _buffer.setRange(
+          _bufferPos, _bufferPos + (data.length - offset), data, offset);
       _bufferPos += data.length - offset;
     }
     return this;
   }
 
-  void _compressBuffer() {
-    final view = ByteData.sublistView(_buffer);
-    final w = Uint64List(16);
+  static final Uint64List _wScratch512 = Uint64List(16);
+
+  // One view over [_buffer] for the life of the instance — block compresses
+  // read through it instead of rebuilding views per block.
+  late final ByteData _bufferView = ByteData.sublistView(_buffer);
+
+  /// Loads 128 bytes from `view[start..]` big-endian into the 16-word scratch
+  /// and compresses. The view is created once per [update] call — no
+  /// per-block copies or view objects.
+  void _compressBuffer(ByteData view, int start) {
+    final w = _wScratch512;
     for (int i = 0; i < 16; i++) {
-      w[i] = view.getUint64(i * 8, Endian.big);
+      w[i] = view.getUint64(start + i * 8, Endian.big);
     }
     _sha512Compress(_s, w);
   }
@@ -403,7 +417,7 @@ class Sha512 implements Sha2Base {
       for (int i = _bufferPos + 1; i < blockLen; i++) {
         _buffer[i] = 0;
       }
-      _compressBuffer();
+      _compressBuffer(_bufferView, 0);
       _buffer.fillRange(0, blockLen, 0);
     } else {
       for (int i = _bufferPos + 1; i < blockLen - 16; i++) {
@@ -413,7 +427,7 @@ class Sha512 implements Sha2Base {
     final view = ByteData.sublistView(_buffer);
     view.setUint64(blockLen - 16, 0, Endian.big);
     view.setUint64(blockLen - 8, bits, Endian.big);
-    _compressBuffer();
+    _compressBuffer(_bufferView, 0);
     final outView = ByteData.sublistView(out);
     for (int i = 0; i < 8; i++) {
       outView.setUint64(i * 8, _s[i], Endian.big);

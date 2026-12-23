@@ -335,5 +335,36 @@ void main() {
           falcon512.sign(Uint8List(1), keys.secretKey, extraEntropy: false);
       expect(falcon512.verify(sig, Uint8List(1), keys.publicKey), isTrue);
     });
+
+    test('padded negative: non-zero padding tail is rejected', () {
+      final keys = falcon512Padded.keygen(Uint8List(48)..fillRange(0, 48, 7));
+      final msg = Uint8List.fromList([9, 8, 7]);
+      final sig =
+          falcon512Padded.sign(msg, keys.secretKey, extraEntropy: false);
+      expect(sig.length, 666);
+      expect(falcon512Padded.verify(sig, msg, keys.publicKey), isTrue);
+      // Deterministic signature → stable s2 length, so the trailing bytes are
+      // guaranteed padding. Any non-zero tail byte must fail verification.
+      final tampered = Uint8List.fromList(sig);
+      tampered[tampered.length - 1] = 0x01;
+      expect(falcon512Padded.verify(tampered, msg, keys.publicKey), isFalse);
+      final tampered2 = Uint8List.fromList(sig);
+      // A flip in the fixed-size tail region (padding OR s2 data) must be
+      // rejected either way: zero-padding integrity or s2 mismatch.
+      tampered2[tampered2.length - 40] = 0x80;
+      expect(falcon512Padded.verify(tampered2, msg, keys.publicKey), isFalse);
+    });
+
+    test('seal/open negative: detached tag mismatch folds into open() error',
+        () {
+      final keys = falcon512Padded.keygen(Uint8List(48)..fillRange(0, 48, 8));
+      final msg = Uint8List.fromList([1]);
+      final sealed = falcon512Padded.seal(msg, keys.secretKey);
+      expect(falcon512Padded.open(sealed, keys.publicKey), msg);
+      final wrongTag = Uint8List.fromList(sealed);
+      wrongTag[0] ^= 0xff;
+      expect(() => falcon512Padded.open(wrongTag, keys.publicKey),
+          throwsArgumentError);
+    });
   });
 }

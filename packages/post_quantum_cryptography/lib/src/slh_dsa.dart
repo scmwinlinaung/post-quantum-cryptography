@@ -360,7 +360,9 @@ class SlhDsa {
         }
         if ((i & 1) == 0 && idx < maxIdx) break;
         _setAddr(treeAddr, height: h + 1, index: (i >> 1) + (o >> 1));
-        cur0.setRange(0, n, stack.sublist(h * n, h * n + n));
+        // Pull the sibling from the stack via setRange's source offset — no
+        // per-merge sublist copy.
+        cur0.setRange(0, n, stack, h * n);
         cur1.setRange(0, n, context.thashN(2, current, treeAddr));
       }
       stack.setRange(h * n, h * n + n, cur1);
@@ -891,23 +893,12 @@ class SlhDsa {
   /// Pure-interface message formatting (FIPS 205 §9.2):
   /// `0x00 || len(ctx) || ctx || msg`. Context length 255 is valid; only
   /// longer is rejected.
-  static Uint8List _formatMessage(Uint8List msg, Uint8List? ctx) {
-    final c = ctx ?? Uint8List(0);
-    if (c.length > 255) {
-      throw RangeError('context should be 255 bytes or less');
-    }
-    return concatBytes([
-      Uint8List.fromList([0, c.length]),
-      c,
-      msg
-    ]);
-  }
+  static Uint8List _formatMessage(Uint8List msg, Uint8List? ctx) =>
+      // Shared `0x00 || len || ctx || msg` formatter (same shape as ML-DSA).
+      formatContextMessage(msg, ctx);
 
-  void _checkLen(Uint8List bytes, int expected, String name) {
-    if (bytes.length != expected) {
-      throw ArgumentError('$name must be $expected bytes, got ${bytes.length}');
-    }
-  }
+  void _checkLen(Uint8List bytes, int expected, String name) =>
+      assertLen(bytes, expected, name); // shared utils gate
 }
 
 // Table 2 rows: pk 2n, sk 4n, seed 3n; signatures 7856 (128s) … 49856 (256f).
