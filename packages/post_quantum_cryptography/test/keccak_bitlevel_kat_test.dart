@@ -3,7 +3,6 @@
 // from the official files, never derived. Keeps the absorbFinal spill paths
 // (non-byte-aligned Lengths, incl. the 1085/1339 boundary cases) covered even
 // when vectors/ has not been fetched, where the full KAT suite silently skips.
-import "dart:convert";
 import "dart:typed_data";
 import "package:test/test.dart";
 import "package:post_quantum_cryptography/post_quantum_cryptography.dart";

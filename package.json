@@ -8,6 +8,7 @@
   ],
   "scripts": {
     "test": "npm test -w @winlinaung/post-quantum",
+    "ci:local": "node scripts/local-ci.mjs",
     "cross-check": "node scripts/cross-check.mjs",
     "parity": "node scripts/check-registry-parity.mjs",
     "fetch-vectors": "node scripts/fetch-vectors.mjs",

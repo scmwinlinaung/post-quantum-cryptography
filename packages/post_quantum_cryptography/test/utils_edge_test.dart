@@ -72,7 +72,7 @@ void main() {
     test('double digest throws', () {
       final h = Sha3.sha3_512()..update(Uint8List(4));
       h.digest();
-      expect(() => h.digest(), throwsStateError);
+      expect(h.digest, throwsStateError);
     });
   });
 }

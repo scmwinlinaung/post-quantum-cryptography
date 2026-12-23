@@ -48,6 +48,7 @@ npm test -w @winlinaung/post-quantum
 cd packages/post_quantum_cryptography && dart pub get && dart test --test-randomize-ordering-seed=random
 node scripts/cross-check.mjs      # Dart == JS byte-for-byte proof
 node scripts/bench-ts.mjs         # TS benchmarks (build dist first)
+node scripts/local-ci.mjs         # pre-push gate: every workflow step, locally (--fast skips full suites)
 node scripts/check-registry-parity.mjs
 ```
 
