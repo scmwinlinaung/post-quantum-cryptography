@@ -84,8 +84,10 @@ const HASHES: Record<string, (msg: Uint8Array, opts?: { dkLen: number }) => Uint
   'sha3-256': (m) => sha3_256(m),
   'sha3-384': (m) => sha3_384(m),
   'sha3-512': (m) => sha3_512(m),
-  shake128: (m, o) => shake128(m, o),
-  shake256: (m, o) => shake256(m, o),
+  // The XOF rows always run with an out-length (XOF set below), so the opts
+  // argument is defined at runtime — the 0.3.1 ShakeFn type now says so.
+  shake128: (m, o) => shake128(m, o as { dkLen: number }),
+  shake256: (m, o) => shake256(m, o as { dkLen: number }),
 };
 const XOF = new Set(['shake128', 'shake256']);
 
