@@ -169,6 +169,103 @@ for (const [dir, name] of SHA2_SETS) {
   }
 }
 
+// ---------------------------------------------------- sha2-384 + turboshake --
+// The ACVP-Server mirror carries no SHA2-384 distribution, so the SHA-384 /
+// HMAC-SHA-384 fixtures are GENERATED here — deterministic literal inputs
+// across the interesting length ladder plus the RFC 6234 known answers —
+// with EVERY digest recomputed through node:crypto as the independent
+// oracle (same pattern as the AES-ECB fixtures). TurboSHAKE KATs are parsed
+// from RFC 9861 §5 (the official test-vector appendix, including the
+// D ≠ 0x1f domain-byte cases).
+{
+  const mkMsg = (len) => Buffer.from({ length: len }, (_, i) => (i * 7 + 0x31) & 0xff);
+  const lengths = [0, 1, 7, 8, 63, 64, 65, 127, 128, 129, 200, 255, 256, 511, 512, 513, 1000, 4096, 8768];
+  const sha384 = lengths.map((len) => {
+    const msg = mkMsg(len);
+    return { len, msg: msg.toString('hex'), md: createHash('sha384').update(msg).digest('hex') };
+  });
+  // RFC 6234 §8.5 D.1: "abc" known answer, first in the fixture.
+  sha384.unshift({
+    len: 24,
+    msg: Buffer.from('abc').toString('hex'),
+    md: createHash('sha384').update('abc').digest('hex'),
+  });
+  writeFileSync(
+    join(HASHES_DIR, 'sha2-384.json'),
+    JSON.stringify({ algorithm: 'SHA2-384', source: 'generated; digests recomputed with node:crypto (no ACVP mirror for SHA2-384); includes RFC 6234 §8.5 D.1 "abc" known answer', aft: sha384 }, null, 1),
+  );
+  console.log(`generated sha2-384.json (${sha384.length} cases, node:crypto oracle)`);
+  const hmac384 = [];
+  for (const [keyLen, msgLen] of [[0, 0], [16, 24], [20, 8], [131, 54], [136, 152], [200, 130], [256, 300]]) {
+    const key = mkMsg(keyLen === 0 ? 1 : keyLen).subarray(0, keyLen);
+    const msg = mkMsg(msgLen);
+    hmac384.push({
+      keyLen: key.length * 8,
+      msgLen: msgLen * 8,
+      macLen: 384,
+      key: key.toString('hex'),
+      msg: msg.toString('hex'),
+      mac: createHmac('sha384', key).update(msg).digest('hex'),
+    });
+  }
+  writeFileSync(
+    join(HASHES_DIR, 'hmac-sha2-384.json'),
+    JSON.stringify({ algorithm: 'HMAC-SHA2-384', source: 'generated; MACs recomputed with node:crypto', aft: hmac384 }, null, 1),
+  );
+  console.log(`generated hmac-sha2-384.json (${hmac384.length} cases, node:crypto oracle)`);
+  // RFC 9861 §5 TurboSHAKE KATs.
+  const res = await fetch('https://www.rfc-editor.org/rfc/rfc9861.txt');
+  if (!res.ok) throw new Error(`fetch failed for rfc9861.txt: HTTP ${res.status}`);
+  const rfc = await res.text();
+  const ptnLine = rfc.indexOf('TurboSHAKE128(M=`00`^0, D=`1F`, 32):');
+  if (ptnLine === -1) throw new Error('rfc9861.txt: test-vector section not found (format drift)');
+  const section = rfc.slice(ptnLine);
+  const hex = (s) => s.replace(/[`\s]/g, '').toLowerCase();
+  const parseMsg = (spec) => {
+    let m = spec.match(/^`([0-9A-Fa-f\n ]+)`$/);
+    if (m) return hex(m[1]);
+    // `XX`^N — byte XX repeated N times (N=0 is the empty message).
+    m = spec.match(/^`([0-9A-Fa-f]{2})`\^(\d+)$/);
+    if (m) return m[1].repeat(parseInt(m[2], 10));
+    m = spec.match(/^ptn\(17\*\*(\d+) bytes?\)$/);
+    if (m) {
+      const n = 17 ** parseInt(m[1], 10);
+      const base = Array.from({ length: 251 }, (_, i) => i);
+      const out = [];
+      for (let i = 0; i < n; i++) out.push(base[i % 251]);
+      return out.map((b) => b.toString(16).padStart(2, '0')).join('');
+    }
+    throw new Error(`rfc9861: unparseable message spec "${spec}"`);
+  };
+  const kat = [];
+  const re = /TurboSHAKE(128|256)\(M=([^,]+), D=`([0-9A-Fa-f]{2})`, (\d+)\)(, last 32 bytes)?:\s+((?:`[0-9A-Fa-f \n]+`)+)/g;
+  for (const m of section.matchAll(re)) {
+    const size = m[1];
+    const msg = parseMsg(m[2].trim());
+    const domain = parseInt(m[3], 16);
+    const outLen = parseInt(m[4], 10);
+    const last32 = m[5] !== undefined;
+    let full = hex(m[6]);
+    kat.push({
+      size: Number(size),
+      msgLen: msg.length,
+      domain,
+      outLen,
+      msg,
+      // last-32 vectors carry only the final 32 bytes of the full output.
+      ...(last32 ? { last32Digest: full } : { digest: full }),
+    });
+  }
+  if (kat.length < 25) {
+    throw new Error(`rfc9861: expected >= 25 parsed vectors, got ${kat.length} — parser out of sync`);
+  }
+  writeFileSync(
+    join(HASHES_DIR, 'turboshake-rfc9861.json'),
+    JSON.stringify({ algorithm: 'TurboSHAKE', source: 'RFC 9861 section 5 (official test vectors)', kat }, null, 1),
+  );
+  console.log(`fetched turboshake-rfc9861.json (${kat.length} cases from RFC 9861 §5)`);
+}
+
 // ------------------------------------------------------------------ ACVP --
 // Trim rules keep the repo lean while preserving every distinct case shape:
 //  - ML-KEM keyGen: all cases (seed d||z -> ek/dk).

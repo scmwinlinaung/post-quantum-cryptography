@@ -22,8 +22,10 @@ import {
   sha3_512,
   shake128,
   shake256,
+  turboShake128,
+  turboShake256,
 } from "../src/hash.js";
-import { sha256, sha512, hmac, Sha256, Sha512 } from "../src/sha2.js";
+import { sha256, sha384, sha512, hmac, Sha256, Sha512 } from "../src/sha2.js";
 import { bytesToHex, hexToBytes } from "../src/utils.js";
 
 const VECTORS = resolve(import.meta.dirname, "../../../vectors/hashes");
@@ -379,4 +381,103 @@ describe("NIST ACVP SHA-2 / HMAC-SHA2 AFT vectors (owned sha2.ts)", () => {
       }
     });
   }
+
+  // SHA-384 (v0.4.1): no ACVP mirror distribution exists upstream, so the
+  // fixture is generated (node:crypto oracle at fetch time) and includes the
+  // RFC 6234 §8.5 D.1 "abc" known answer as a fixed anchor.
+  it("sha384 vs generated SHA2-384 fixture (incl. RFC 6234 abc)", () => {
+    const doc = load("sha2-384.json");
+    expect(doc, "run scripts/fetch-vectors.mjs").not.toBeNull();
+    expect(doc!.aft.length).toBeGreaterThanOrEqual(20);
+    for (const c of doc!.aft) {
+      const got = bytesToHex(sha384(hexToBytes(c.msg as string)));
+      expect(got, `len=${c.len}`).toBe((c.md as string).toLowerCase());
+    }
+    // Fixed anchor independent of the fixture: RFC 6234 §8.5 D.1 ("abc").
+    // Cross-checked against node:crypto when the fixture was generated —
+    // if this ever disagrees with the fixture's first case, STOP.
+    expect(bytesToHex(sha384(new TextEncoder().encode("abc")))).toBe(
+      "cb00753f45a35e8bb5a03d699ac65007272c32ab0eded1631a8b605a43ff5bed8086072ba1e7cc2358baeca134c825a7",
+    );
+    expect(
+      bytesToHex(sha384(new TextEncoder().encode("abc"))),
+    ).toBe((doc!.aft[0]!.md as string).toLowerCase());
+  });
+
+  it("hmac vs generated HMAC-SHA2-384 fixture", () => {
+    const doc = load("hmac-sha2-384.json");
+    expect(doc, "run scripts/fetch-vectors.mjs").not.toBeNull();
+    expect(doc!.aft.length).toBeGreaterThanOrEqual(7);
+    for (const c of doc!.aft) {
+      const key = hexToBytes(c.key as string);
+      const msg = hexToBytes(c.msg as string);
+      const macLenBytes = (c.macLen as number) / 8;
+      const full = bytesToHex(hmac(sha384, key, msg));
+      expect(
+        full.slice(0, macLenBytes * 2),
+        `keyLen=${c.keyLen} msgLen=${c.msgLen}`,
+      ).toBe((c.mac as string).toLowerCase());
+    }
+  });
+
+  it("sha384 structural: streaming == one-shot at boundary lengths; sha384Hash works", () => {
+    for (const len of [0, 1, 63, 64, 65, 127, 128, 129, 256]) {
+      const msg = new Uint8Array(len).fill(0x5a);
+      const one = bytesToHex(sha384(msg));
+      const h = sha384.create();
+      const mid = len >> 1;
+      h.update(msg.subarray(0, mid));
+      h.update(msg.subarray(mid));
+      expect(bytesToHex(h.digest()), `len=${len}`).toBe(one);
+    }
+    expect(sha384.blockLen).toBe(128);
+    expect(sha384.outputLen).toBe(48);
+  });
+});
+
+describe("TurboSHAKE (RFC 9861, owned 12-round KP sponge)", () => {
+  interface TsCase {
+    size: number;
+    msgLen: number;
+    domain: number;
+    outLen: number;
+    msg: string;
+    digest?: string;
+    last32Digest?: string;
+  }
+  const loadKat = (): TsCase[] | null => {
+    const p = resolve(VECTORS, "turboshake-rfc9861.json");
+    if (!existsSync(p)) return null;
+    return (JSON.parse(readFileSync(p, "utf8")) as { kat: TsCase[] }).kat;
+  };
+
+  it("RFC 9861 §5 KATs (all domains incl. D ≠ 0x1f, multi-block, long squeeze)", () => {
+    const kat = loadKat();
+    expect(kat, "run scripts/fetch-vectors.mjs").not.toBeNull();
+    expect(kat!.length).toBeGreaterThanOrEqual(25);
+    for (const c of kat!) {
+      const fn = c.size === 128 ? turboShake128 : turboShake256;
+      const out = fn(hexToBytes(c.msg), { dkLen: c.outLen, domain: c.domain });
+      const want = (c.last32Digest ?? c.digest)!;
+      const got = bytesToHex(
+        c.last32Digest ? out.subarray(out.length - 32) : out,
+      );
+      expect(
+        got,
+        `TS${c.size} msgLen=${c.msgLen} D=${c.domain} outLen=${c.outLen}`,
+      ).toBe(want);
+    }
+  });
+
+  it("domain byte defaults to 0x1f; rejects out-of-range domains per RFC range", () => {
+    const msg = new Uint8Array(10).fill(0x11);
+    expect(bytesToHex(turboShake128(msg, { dkLen: 16 }))).toBe(
+      bytesToHex(turboShake128(msg, { dkLen: 16, domain: 0x1f })),
+    );
+    expect(bytesToHex(turboShake256(msg, { dkLen: 16 }))).toBe(
+      bytesToHex(turboShake256(msg, { dkLen: 16, domain: 0x1f })),
+    );
+    expect(() => turboShake128(msg, { dkLen: 16, domain: 0x00 })).toThrow();
+    expect(() => turboShake128(msg, { dkLen: 16, domain: 0x80 })).toThrow();
+  });
 });

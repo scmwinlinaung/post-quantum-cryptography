@@ -1,5 +1,40 @@
 # Changelog
 
+## 0.4.1
+
+- **SHA-384 / HMAC-SHA-384** — the missing NIST SHA-2 width, needed by
+  HPKE's DHKEM(P-384, HKDF-SHA384) and the draft PQ suites' kdf_id 0x0002.
+  `Sha384` (subclass of `Sha512`) reuses the SHA-512 machinery with the
+  ninth-through-sixteenth prime IV and a 48-byte truncation (FIPS 180-4
+  §6.4); `sha384` one-shot and `sha384Hash` mirror the existing SHA-2
+  surface (streaming, clone, HMAC-compatible). No ACVP mirror distribution
+  exists upstream, so the fixture is generated at fetch time with every
+  digest recomputed through node:crypto as the independent oracle, anchored
+  by the RFC 6234 §8.5 D.1 "abc" known answer.
+- **TurboSHAKE128 / TurboSHAKE256 (RFC 9861)** — the round-reduced
+  Keccak-p[1600, 12] leaf function behind KangarooTwelve, needed by the PQ
+  HPKE draft's KDF ids 0x0012/0x0013. `keccakF1600` gains a rounds
+  parameter (the reduced permutation runs the LAST 12 round constants per
+  the Keccak-p generalization — RFC 9861's KP table starts at
+  0x000000008000808b); the sponge absorbs D as message data with a plain
+  zeros+0x80 pad, exactly per the RFC's pseudocode. Validated against all
+  31 RFC 9861 §5 official KATs (D = 0x1f, 0x01, 0x06, 0x07, 0x0b, 0x30,
+  0x7f; multi-block ptn(17^k) inputs; 10,032-byte squeezes), vendored via
+  `vectors/hashes/turboshake-rfc9861.json`. Output compatibility for the
+  existing SHA-3/SHAKE paths is bit-identical (24-round default unchanged;
+  full suite green).
+- **Public P-256 / P-384 ECDH** — the nominal-group curves behind the CG
+  hybrids are now exported from the package root (`p256`, `p384` via
+  `src/ec/nist.dart`, which gains registry-facing length getters) with
+  `ecdh` registry rows `p-256` / `p-384` (registry 26 → 28 rows,
+  parity-gated; `test/registry_test.dart` updated to the 28-row scope).
+  Same validated core as 0.4.0 (Wycheproof ECDH suites + the TS twin's
+  OpenSSL differential): uncompressed SEC 1 keys, rejection-sampled
+  scalars, X-coordinate shared secrets, invalid points throw.
+  Export-only change; no algorithm code touched.
+- P-256/P-384 remain NOT constant-time (BigInt, documented in
+  SECURITY.md). Docs: README hash rows, sizes tables, registry counts.
+
 ## 0.4.0
 
 - **CG hybrid KEMs (draft-irtf-cfrg-concrete-hybrid-kems)** — the two

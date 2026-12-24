@@ -1,6 +1,6 @@
 {
   "name": "@winlinaung/post-quantum",
-  "version": "0.4.0",
+  "version": "0.4.1",
   "description": "Post-quantum cryptography in pure TypeScript: ML-KEM, ML-DSA, SLH-DSA (FIPS 203/204/205), Falcon round 3, X-Wing hybrid, X25519, SHA-3/SHAKE — zero dependencies",
   "keywords": [
     "post-quantum",

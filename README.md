@@ -22,7 +22,7 @@ identical across both languages by CI.
 | Signature | SLH-DSA-SHA2/SHAKE-128f/128s/192f/192s/256f/256s | FIPS 205 |
 | Signature | Falcon-512 / 1024 (+ padded variants) | Falcon round 3 (FN-DSA pending FIPS 206) |
 | Hash | SHA3-256/384/512, SHAKE128/256 | FIPS 202 |
-| Hash | SHA-256 / SHA-512 / HMAC | FIPS 180-4 / RFC 2104 |
+| Hash | SHA-256 / SHA-384 / SHA-512 / HMAC | FIPS 180-4 / RFC 2104 |
 
 HQC is intentionally out of scope (draft spec, no settled standard).
 Algorithms ship per release phase as their validation completes; see each

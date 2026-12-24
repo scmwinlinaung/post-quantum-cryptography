@@ -189,6 +189,9 @@ function createCurve(name: keyof typeof CURVES) {
     fieldBytes,
     seedBytes,
     pointBytes: 1 + 2 * fieldBytes,
+    /** Group order n (scalar range is [1, n); exposed for spec-defined
+     * derivation loops such as HPKE DeriveKeyPair's candidate scan). */
+    order: n,
 
     /** Scalar multiplication by the generator (keygen / ephemeral keys). */
     scalarBaseMult(scalar: bigint): { x: bigint; y: bigint } {

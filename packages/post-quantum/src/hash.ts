@@ -53,12 +53,18 @@ const SCRATCH_D = new BigUint64Array(5);
 const SCRATCH_HEAD = new Uint8Array(8);
 const SCRATCH_HEAD_VIEW = new DataView(SCRATCH_HEAD.buffer);
 
-/** Applies the 24-round Keccak-f[1600] permutation to `state` in place. */
-export function keccakF1600(state: BigUint64Array): void {
+/** Applies the Keccak-p[1600] permutation to `state` in place: the full
+ * 24-round Keccak-f1600 by default, or a round-reduced variant (TurboSHAKE
+ * uses KP with 12 rounds, RFC 9861). Per the Keccak-p generalization, the
+ * reduced permutation runs the LAST `rounds` round constants — RFC 9861's
+ * KP table starts at 0x000000008000808b, the 13th entry of the 24. */
+export function keccakF1600(state: BigUint64Array, rounds = 24): void {
   const b = SCRATCH_B;
   const c = SCRATCH_C;
   const d = SCRATCH_D;
-  for (let round = 0; round < 24; round++) {
+  const roundOffset = 24 - rounds;
+  for (let i = 0; i < rounds; i++) {
+    const round = roundOffset + i;
     // theta
     for (let x = 0; x < 5; x++) {
       c[x] = state[x]! ^ state[x + 5]! ^ state[x + 10]! ^ state[x + 15]! ^ state[x + 20]!;
@@ -92,14 +98,6 @@ export function keccakF1600(state: BigUint64Array): void {
   }
 }
 
-/** XOR `laneCount` little-endian lanes from `view` into the state and permute. */
-function absorbBlock(state: BigUint64Array, view: DataView, laneCount: number): void {
-  for (let i = 0; i < laneCount; i++) {
-    state[i] = (state[i]! ^ view.getBigUint64(i * 8, true)) & MASK64;
-  }
-  keccakF1600(state);
-}
-
 /** Dump the state's head lanes little-endian into `view` covering `n` bytes. */
 function dumpStateBytes(state: BigUint64Array, view: DataView, out: Uint8Array, n: number): void {
   const lanes = Math.floor(n / 8);
@@ -127,6 +125,8 @@ function computeDomainBits(domain: number): number {
 export class KeccakSponge {
   readonly rate: number;
   readonly domain: number;
+  /** Permutation rounds: 24 (FIPS 202) or 12 (TurboSHAKE, RFC 9861). */
+  private readonly rounds: number;
   readonly state = new BigUint64Array(25);
   private readonly buffer: Uint8Array;
   // Little-endian lane views — created once instead of per absorbed/squeezed block.
@@ -142,17 +142,40 @@ export class KeccakSponge {
   private squeezePos: number;
   private needsPermute = false;
 
-  constructor(rateBytes: number, domainByte: number) {
-    if (rateBytes < 8 || rateBytes > 200 || rateBytes % 8 !== 0) {
+  constructor(rateBytes: number, domainByte: number, rounds = 24) {
+    // Byte-granular rates: TurboSHAKE256 absorbs 136-byte blocks like
+    // SHAKE256; TurboSHAKE128 168 — both lane-aligned, but the sponge
+    // tolerates any rate in range for future multi-rate constructions.
+    if (rateBytes < 8 || rateBytes > 200) {
       throw new Error(`invalid rate ${rateBytes}`);
     }
     this.rate = rateBytes;
     this.domain = domainByte;
+    this.rounds = rounds;
+    this.laneBytes = rateBytes - (rateBytes % 8);
     this.buffer = new Uint8Array(rateBytes);
     this.bufferView = new DataView(this.buffer.buffer);
     this.squeezeBuf = new Uint8Array(rateBytes);
     this.squeezeBufView = new DataView(this.squeezeBuf.buffer);
     this.squeezePos = rateBytes;
+  }
+
+  /** Whole lanes of the rate (a non-lane-aligned rate has 1–7 tail bytes). */
+  private readonly laneBytes: number;
+
+  /** XORs one full rate block (lanes + any tail bytes) into the state and permutes. */
+  private absorbPaddedBlock(): void {
+    const state = this.state;
+    const lanes = this.laneBytes / 8;
+    for (let i = 0; i < lanes; i++) {
+      state[i] = (state[i]! ^ this.bufferView.getBigUint64(i * 8, true)) & MASK64;
+    }
+    for (let j = this.laneBytes; j < this.rate; j++) {
+      const lane = j >> 3;
+      state[lane] =
+        (state[lane]! ^ (BigInt(this.buffer[j]!) << BigInt((j & 7) * 8))) & MASK64;
+    }
+    keccakF1600(state, this.rounds);
   }
 
   /** Absorbs `data`. Must not be called after finalize. */
@@ -165,7 +188,7 @@ export class KeccakSponge {
       this.bufferLen += take;
       offset += take;
       if (this.bufferLen === this.rate) {
-        absorbBlock(this.state, this.bufferView, this.rate / 8);
+        this.absorbPaddedBlock();
         this.bufferLen = 0;
       }
     }
@@ -197,7 +220,7 @@ export class KeccakSponge {
       this.buffer[this.bufferLen] = this.domain;
       for (let i = this.bufferLen + 1; i < rate; i++) this.buffer[i] = 0;
       this.buffer[rate - 1] = this.buffer[rate - 1]! | 0x80;
-      absorbBlock(this.state, this.bufferView, rate / 8);
+      this.absorbPaddedBlock();
       return;
     }
     // Partial byte: message bits are packed LSB-first; (0x06 << rem) places
@@ -215,11 +238,11 @@ export class KeccakSponge {
     const crosses = this.bufferLen === rate - 1 && rem + domainBits >= 8;
     if (crosses) {
       this.buffer[this.bufferLen] = merged;
-      absorbBlock(this.state, this.bufferView, rate / 8);
+      this.absorbPaddedBlock();
       this.buffer[0] = spill;
       for (let i = 1; i < rate; i++) this.buffer[i] = 0;
       this.buffer[rate - 1] = this.buffer[rate - 1]! | 0x80;
-      absorbBlock(this.state, this.bufferView, rate / 8);
+      this.absorbPaddedBlock();
       return;
     }
     this.buffer[this.bufferLen] = merged;
@@ -228,7 +251,7 @@ export class KeccakSponge {
       for (let i = this.bufferLen + 2; i < rate; i++) this.buffer[i] = 0;
     }
     this.buffer[rate - 1] = this.buffer[rate - 1]! | 0x80;
-    absorbBlock(this.state, this.bufferView, rate / 8);
+    this.absorbPaddedBlock();
   }
 
   /** Squeezes exactly `out.length` bytes, continuing the output stream. */
@@ -237,7 +260,7 @@ export class KeccakSponge {
     let offset = 0;
     while (offset < out.length) {
       if (this.squeezePos === this.rate) {
-        if (this.needsPermute) keccakF1600(this.state);
+        if (this.needsPermute) keccakF1600(this.state, this.rounds);
         this.needsPermute = true;
         dumpStateBytes(this.state, this.squeezeBufView, this.squeezeBuf, this.rate);
         this.squeezePos = 0;
@@ -348,14 +371,14 @@ function wrapSha3(blockLen: number, outLen: number): Sha3Fn {
   return fn;
 }
 
-function wrapShake(blockLen: number): ShakeFn {
+function wrapShake(blockLen: number, domainByte = 0x1f): ShakeFn {
   const fn = ((msg: Uint8Array, opts: { dkLen: number }) => {
-    const h = new Keccak(blockLen, 0x1f, opts.dkLen);
+    const h = new Keccak(blockLen, domainByte, opts.dkLen);
     h.update(msg);
     return h.digest();
   }) as ShakeFn;
   fn.blockLen = blockLen;
-  fn.create = (o?: { dkLen?: number }) => new Keccak(blockLen, 0x1f, o?.dkLen);
+  fn.create = (o?: { dkLen?: number }) => new Keccak(blockLen, domainByte, o?.dkLen);
   return fn;
 }
 
@@ -369,3 +392,45 @@ export const sha3_512: Sha3Fn = wrapSha3(72, 64);
 export const shake128: ShakeFn = wrapShake(168);
 /** SHAKE256 XOF (rate 136). One-shot with `shake256(msg, {dkLen})`. */
 export const shake256: ShakeFn = wrapShake(136);
+
+// -------------------------------------------------------------- TurboSHAKE --
+// TurboSHAKE (RFC 9861) is KangarooTwelve's leaf function: a Keccak sponge
+// over the ROUND-REDUCED 12-round Keccak-p[1600] (KP), with the standard
+// rates (128: 168 B like SHAKE128, 256: 136 B like SHAKE256) and a
+// message-controlled domain byte D ∈ [0x01, 0x7f] replacing SHAKE's fixed
+// 0x1f. Per RFC 9861 §5.1 the D byte integrates the first padding bit, so
+// the pad is exactly `M || D || 0* || 0x80` — a plain FIPS 202 multi-rate
+// pad with a different domain byte. RFC 9861 §5 KATs (D = 0x1f and others)
+// pin the construction byte-for-byte.
+
+/** One-shot TurboSHAKE per RFC 9861: `TurboSHAKE(M, D, L)`. The D byte is
+ * absorbed as message data (its low bit doubles as the first pad bit per
+ * §5.1) and the pad itself is the plain zero run + 0x80. */
+function turboShake(msg: Uint8Array, rate: number, domain: number, dkLen: number): Uint8Array {
+  // RFC 9861 §5.1: D ∈ [0x01, 0x7f] — nonzero (it carries the first pad
+  // bit) and MSB-clear (it must leave room for the pad's trailing bit).
+  if (domain < 0x01 || domain > 0x7f) {
+    throw new Error(`turboShake: domain byte ${domain} outside [0x01, 0x7f]`);
+  }
+  const sponge = new KeccakSponge(rate, 0x00, 12);
+  sponge.update(msg);
+  sponge.update(Uint8Array.of(domain));
+  sponge.absorbFinal(new Uint8Array(0));
+  const out = new Uint8Array(dkLen);
+  sponge.squeezeInto(out);
+  sponge.clean();
+  return out;
+}
+
+/** One-shot TurboSHAKE128 (rate 168, RFC 9861). Pass `{dkLen}`; the domain
+ * byte defaults to 0x1f and must stay in [0x01, 0x7f]. */
+export const turboShake128 = (
+  msg: Uint8Array,
+  opts: { dkLen: number; domain?: number }
+): Uint8Array => turboShake(msg, 168, opts.domain ?? 0x1f, opts.dkLen);
+/** One-shot TurboSHAKE256 (rate 136, RFC 9861). Pass `{dkLen}`; the domain
+ * byte defaults to 0x1f and must stay in [0x01, 0x7f]. */
+export const turboShake256 = (
+  msg: Uint8Array,
+  opts: { dkLen: number; domain?: number }
+): Uint8Array => turboShake(msg, 136, opts.domain ?? 0x1f, opts.dkLen);

@@ -30,7 +30,7 @@
 library;
 
 export 'src/falcon.dart';
-export 'src/hashes/keccak.dart' show KeccakSponge;
+export 'src/hashes/keccak.dart' show KeccakSponge, turboShake128, turboShake256;
 export 'src/hashes/sha2.dart';
 export 'src/hashes/sha3.dart';
 export 'src/hashes/shake.dart';
@@ -40,4 +40,5 @@ export 'src/slh_dsa.dart';
 export 'src/registry.dart';
 export 'src/utils.dart';
 export 'src/x25519.dart';
+export 'src/ec/nist.dart';
 export 'src/hybrid.dart';

@@ -78,12 +78,15 @@ final Uint32List _sha256K = () {
   return k;
 }();
 
-/// IVs: first 32/64 fractional bits of the square roots of the first 8
-/// primes. `words` is the count of 32-bit output words (8 or 16).
-Uint32List _sqrtIv(int bits, int words) {
+/// IVs: first 32/64 fractional bits of the square roots of consecutive
+/// primes starting from the `skip`-th prime (0-based). SHA-256/SHA-512 use
+/// the first eight primes; SHA-384 (FIPS 180-4 §5.3.3) uses the NINTH
+/// through sixteenth primes. `words` is the count of 32-bit output words.
+Uint32List _sqrtIv(int bits, int words, {int skip = 0}) {
   final iv = Uint32List(words);
-  for (int p = 2, i = 0; i < words; p++) {
+  for (int p = 2, i = 0, seen = 0; i < words; p++) {
     if (_isPrime(p) == 0) continue;
+    if (seen++ < skip) continue;
     final root = _isqrt(p, bits);
     if (bits == 32) {
       iv[i++] = (root & (_two32 - BigInt.one)).toInt();
@@ -336,17 +339,20 @@ void _sha512Compress(Uint64List s, Uint64List w) {
 /// 64-bit big-endian K word for round `i` (hi/lo u32 pair re-joined).
 int _k512(int i) => (_sha512K[2 * i] << 32) | _sha512K[2 * i + 1];
 
-/// Streaming SHA-512. One-shot via [sha512].
+/// Streaming SHA-512. One-shot via [sha512]. SHA-384 shares this machinery
+/// (FIPS 180-4 §6.4): different IV (ninth through sixteenth primes) and a
+/// 48-byte truncation.
 class Sha512 implements Sha2Base {
   @override
   final int blockLen = 128;
   @override
-  final int outputLen = 64;
+  final int outputLen;
   final Uint64List _s = Uint64List(8);
   final Uint8List _buffer = Uint8List(128);
   int _bufferPos = 0;
   int _totalLen = 0;
   bool _finished = false;
+  final String _algName;
 
   static final Uint64List _iv = () {
     final iv = Uint64List(8);
@@ -357,13 +363,25 @@ class Sha512 implements Sha2Base {
     return iv;
   }();
 
-  Sha512() {
-    _s.setAll(0, _iv);
+  /// SHA-384's IV: 64-bit words over the ninth-through-sixteenth primes.
+  static final Uint64List _iv384 = () {
+    final iv = Uint64List(8);
+    final words = _sqrtIv(64, 16, skip: 8);
+    for (int i = 0; i < 8; i++) {
+      iv[i] = (words[2 * i] << 32) | words[2 * i + 1];
+    }
+    return iv;
+  }();
+
+  Sha512({Uint64List? iv, int outputLenBytes = 64, String algName = 'sha512'})
+      : outputLen = outputLenBytes,
+        _algName = algName {
+    _s.setAll(0, iv ?? _iv);
   }
 
   @override
   Sha512 update(Uint8List data) {
-    if (_finished) throw StateError('sha512: digest was already called');
+    if (_finished) throw StateError('$_algName: digest was already called');
     final dataView = ByteData.sublistView(data);
     int offset = 0;
     if (_bufferPos > 0 && _bufferPos + data.length >= blockLen) {
@@ -406,9 +424,9 @@ class Sha512 implements Sha2Base {
 
   @override
   void digestInto(Uint8List out) {
-    if (_finished) throw StateError('sha512: digest was already called');
+    if (_finished) throw StateError('$_algName: digest was already called');
     if (out.length < outputLen) {
-      throw ArgumentError('sha512: output buffer too small');
+      throw ArgumentError('$_algName: output buffer too small');
     }
     _finished = true;
     final bits = (_totalLen + _bufferPos) * 8;
@@ -429,7 +447,7 @@ class Sha512 implements Sha2Base {
     view.setUint64(blockLen - 8, bits, Endian.big);
     _compressBuffer(_bufferView, 0);
     final outView = ByteData.sublistView(out);
-    for (int i = 0; i < 8; i++) {
+    for (int i = 0; i < outputLen ~/ 8; i++) {
       outView.setUint64(i * 8, _s[i], Endian.big);
     }
   }
@@ -443,7 +461,8 @@ class Sha512 implements Sha2Base {
 
   @override
   Sha512 clone() {
-    final t = Sha512();
+    final t = Sha512(
+        iv: _stateSnapshot(), outputLenBytes: outputLen, algName: _algName);
     t._s.setAll(0, _s);
     t._buffer.setAll(0, _buffer);
     t._bufferPos = _bufferPos;
@@ -452,11 +471,37 @@ class Sha512 implements Sha2Base {
     return t;
   }
 
+  /// Snapshot of the live state words: `clone()` seeds a fresh instance with
+  /// the current state directly (the constructor would otherwise reset to the
+  /// initial IV), keeping IV/outputLen/name via the named parameters.
+  Uint64List _stateSnapshot() {
+    final out = Uint64List(8);
+    out.setAll(0, _s);
+    return out;
+  }
+
   @override
   void destroy() {
     _s.fillRange(0, 8, 0);
     _buffer.fillRange(0, blockLen, 0);
     _bufferPos = 0;
+  }
+}
+
+/// Streaming SHA-384 (FIPS 180-4 §6.4): SHA-512 machinery over the
+/// ninth-through-sixteenth-prime IV, output truncated to 48 bytes.
+class Sha384 extends Sha512 {
+  Sha384() : super(iv: Sha512._iv384, outputLenBytes: 48, algName: 'sha384');
+
+  @override
+  Sha384 clone() {
+    final t = Sha384();
+    t._s.setAll(0, _s);
+    t._buffer.setAll(0, _buffer);
+    t._bufferPos = _bufferPos;
+    t._totalLen = _totalLen;
+    t._finished = _finished;
+    return t;
   }
 }
 
@@ -495,11 +540,26 @@ class Sha512Fn implements Sha2HashFn {
   int get outputLen => 64;
 }
 
+/// SHA-384 function object (`sha384Hash.create()`, `blockLen: 128`).
+class Sha384Fn implements Sha2HashFn {
+  const Sha384Fn();
+
+  @override
+  Sha384 create() => Sha384();
+  @override
+  int get blockLen => 128;
+  @override
+  int get outputLen => 48;
+}
+
 /// SHA-256 function singleton.
 const Sha2HashFn sha256Hash = Sha256Fn();
 
 /// SHA-512 function singleton.
 const Sha2HashFn sha512Hash = Sha512Fn();
+
+/// SHA-384 function singleton.
+const Sha2HashFn sha384Hash = Sha384Fn();
 
 /// HMAC (RFC 2104) over SHA-256 or SHA-512. Instances single-use.
 class Hmac {
@@ -572,6 +632,17 @@ Uint8List sha256(List<Uint8List> parts) {
 /// SHA-512 over the concatenation of `parts`.
 Uint8List sha512(List<Uint8List> parts) {
   final h = Sha512();
+  for (final part in parts) {
+    h.update(part);
+  }
+  final out = h.digest();
+  h.destroy();
+  return out;
+}
+
+/// SHA-384 over the concatenation of `parts`.
+Uint8List sha384(List<Uint8List> parts) {
+  final h = Sha384();
   for (final part in parts) {
     h.update(part);
   }

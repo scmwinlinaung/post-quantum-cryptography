@@ -69,13 +69,17 @@ const SHA256_K = /* @__PURE__ */ (() => {
   return K;
 })();
 
-/** IVs: first 32/64 fractional bits of square roots of first 8 primes. */
-function sqrtIv(bits: number, words: number): Uint32Array {
+/** IVs: first 32/64 fractional bits of square roots of consecutive primes,
+ * starting from the `skip`-th prime (0-based). SHA-256/SHA-512 use the first
+ * eight primes; SHA-384 (FIPS 180-4 §5.3.3) uses the NINTH through
+ * sixteenth primes. */
+function sqrtIv(bits: number, words: number, skip = 0): Uint32Array {
   const iv = new Uint32Array(words);
-  for (let p = 2, i = 0; i < words; p++) {
+  for (let p = 2, i = 0, seen = 0; i < words; p++) {
     let d = 2;
     while (p % d) d++;
     if (d < p) continue;
+    if (seen++ < skip) continue;
     const root = isqrt(p, bits);
     if (bits === 32) iv[i++] = Number(root % _2_32n);
     else {
@@ -88,6 +92,7 @@ function sqrtIv(bits: number, words: number): Uint32Array {
 
 const SHA256_IV = /* @__PURE__ */ sqrtIv(32, 8);
 const SHA512_IV = /* @__PURE__ */ sqrtIv(64, 16);
+const SHA384_IV = /* @__PURE__ */ sqrtIv(64, 16, 8);
 
 // ---------------------------------------------------------------- SHA-256 --
 
@@ -322,22 +327,27 @@ function sha512Compress(S: Int32Array, Wh: Uint32Array, Wl: Uint32Array): void {
   S[15] = l | 0;
 }
 
-/** Streaming SHA-512 over split u32 halves. Instances single-use. */
+/** Streaming SHA-512 over split u32 halves. Instances single-use.
+ * SHA-384 shares this machinery (FIPS 180-4 §6.4): different IV (ninth
+ * through sixteenth primes) and a 48-byte truncation. */
 export class Sha512 {
   readonly blockLen = 128;
-  readonly outputLen = 64;
-  private readonly S = new Int32Array(16);
-  private readonly buffer = new Uint8Array(128);
-  private bufferPos = 0;
-  private totalLen = 0;
-  private finished = false;
+  readonly outputLen: number;
+  protected readonly S = new Int32Array(16);
+  protected readonly buffer = new Uint8Array(128);
+  protected bufferPos = 0;
+  protected totalLen = 0;
+  protected finished = false;
+  protected readonly algName: string;
 
-  constructor() {
-    this.S.set(SHA512_IV);
+  constructor(iv: Uint32Array = SHA512_IV, outputLen = 64, algName = 'sha512') {
+    this.S.set(iv);
+    this.outputLen = outputLen;
+    this.algName = algName;
   }
 
   update(data: Uint8Array): this {
-    if (this.finished) throw new Error('sha512: digest was already called');
+    if (this.finished) throw new Error(`${this.algName}: digest was already called`);
     let offset = 0;
     if (this.bufferPos > 0 && this.bufferPos + data.length >= this.blockLen) {
       const take = this.blockLen - this.bufferPos;
@@ -376,8 +386,8 @@ export class Sha512 {
   }
 
   digestInto(out: Uint8Array): void {
-    if (this.finished) throw new Error('sha512: digest was already called');
-    if (out.length < this.outputLen) throw new Error('sha512: output buffer too small');
+    if (this.finished) throw new Error(`${this.algName}: digest was already called`);
+    if (out.length < this.outputLen) throw new Error(`${this.algName}: output buffer too small`);
     this.finished = true;
     const bits = (this.totalLen + this.bufferPos) * 8;
     const bitsLow = bits % _2_32;
@@ -397,7 +407,7 @@ export class Sha512 {
     view.setUint32(this.blockLen - 4, bitsLow, false);
     this.compressBuffer(this.buffer, 0);
     const outView = new DataView(out.buffer, out.byteOffset, out.byteLength);
-    for (let i = 0; i < 16; i++) outView.setUint32(i * 4, this.S[i]! >>> 0, false);
+    for (let i = 0; i < this.outputLen / 4; i++) outView.setUint32(i * 4, this.S[i]! >>> 0, false);
   }
 
   digest(): Uint8Array {
@@ -424,6 +434,14 @@ export class Sha512 {
     this.S.fill(0);
     this.buffer.fill(0);
     this.bufferPos = 0;
+  }
+}
+
+/** Streaming SHA-384 (FIPS 180-4 §6.4): SHA-512 machinery over the
+ * ninth-through-sixteenth-prime IV, output truncated to 48 bytes. */
+export class Sha384 extends Sha512 {
+  constructor() {
+    super(SHA384_IV, 48, 'sha384');
   }
 }
 
@@ -526,3 +544,5 @@ function wrap<T extends Sha256 | Sha512>(make: () => T, blockLen: number, output
 export const sha256: Sha2Fn<Sha256> = wrap(() => new Sha256(), 64, 32);
 /** SHA-512 over the concatenation of the messages. */
 export const sha512: Sha2Fn<Sha512> = wrap(() => new Sha512(), 128, 64);
+/** SHA-384 over the concatenation of the messages. */
+export const sha384: Sha2Fn<Sha384> = wrap(() => new Sha384(), 128, 48);

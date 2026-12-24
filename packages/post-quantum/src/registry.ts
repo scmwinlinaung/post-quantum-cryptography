@@ -31,6 +31,8 @@ export const algorithms: AlgorithmInfo[] = [
   { name: 'ml-dsa65', family: 'signature', fips: 'FIPS 204', seedLength: 32, publicKeyLength: 1952, secretKeyLength: 4032, signatureLength: 3309, implemented: true },
   { name: 'ml-dsa87', family: 'signature', fips: 'FIPS 204', seedLength: 32, publicKeyLength: 2592, secretKeyLength: 4896, signatureLength: 4627, implemented: true },
   { name: 'x25519', family: 'ecdh', fips: 'RFC 7748', seedLength: 32, publicKeyLength: 32, secretKeyLength: 32, sharedSecretLength: 32, implemented: true },
+  { name: 'p-256', family: 'ecdh', fips: 'SP 800-186', seedLength: 128, publicKeyLength: 65, secretKeyLength: 32, sharedSecretLength: 32, implemented: true },
+  { name: 'p-384', family: 'ecdh', fips: 'SP 800-186', seedLength: 48, publicKeyLength: 97, secretKeyLength: 48, sharedSecretLength: 48, implemented: true },
   { name: 'ml-kem768-x25519', family: 'kem', fips: 'draft-connolly-cfrg-xwing-kem', seedLength: 32, publicKeyLength: 1216, secretKeyLength: 32, cipherTextLength: 1120, sharedSecretLength: 32, implemented: true },
   { name: 'ml-kem768-p256', family: 'kem', fips: 'draft-irtf-cfrg-concrete-hybrid-kems', seedLength: 32, publicKeyLength: 1249, secretKeyLength: 32, cipherTextLength: 1153, sharedSecretLength: 32, implemented: true },
   { name: 'ml-kem1024-p384', family: 'kem', fips: 'draft-irtf-cfrg-concrete-hybrid-kems', seedLength: 32, publicKeyLength: 1665, secretKeyLength: 32, cipherTextLength: 1665, sharedSecretLength: 32, implemented: true },

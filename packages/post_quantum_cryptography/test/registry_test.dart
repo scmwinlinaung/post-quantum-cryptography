@@ -59,6 +59,22 @@ void main() {
         mlDsa87.signatureLength,
       ],
       'x25519': [X25519.keygen().secretKey.length, 32, 32, null, 32, null],
+      'p-256': [
+        p256.seedLength,
+        p256.publicKeyLength,
+        p256.secretKeyLength,
+        null,
+        p256.sharedSecretLength,
+        null
+      ],
+      'p-384': [
+        p384.seedLength,
+        p384.publicKeyLength,
+        p384.secretKeyLength,
+        null,
+        p384.sharedSecretLength,
+        null
+      ],
       'ml-kem768-x25519': [
         HybridKem.seedLength,
         HybridKem.publicKeyLength,
@@ -230,8 +246,8 @@ void main() {
     }
   });
 
-  test('registry covers exactly the v0.4.0 scope (26 rows)', () {
-    expect(algorithms.length, equals(26));
+  test('registry covers exactly the v0.4.1 scope (28 rows)', () {
+    expect(algorithms.length, equals(28));
     expect(algorithms.every((a) => a.implemented), true,
         reason: 'only fully validated rows ship');
     expect(
@@ -244,6 +260,8 @@ void main() {
         'ml-dsa65',
         'ml-dsa87',
         'x25519',
+        'p-256',
+        'p-384',
         'ml-kem768-x25519',
         'ml-kem768-p256',
         'ml-kem1024-p384',

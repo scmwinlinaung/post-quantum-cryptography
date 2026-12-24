@@ -99,7 +99,7 @@ and byte-identical outputs to its Dart twin
 | Signature | SLH-DSA-SHA2/SHAKE-128f/128s/192f/192s/256f/256s | FIPS 205 |
 | Signature | Falcon-512 / 1024 (+ padded variants) | Falcon round 3 (FN-DSA pending FIPS 206) |
 | Hash | SHA3-256/384/512, SHAKE128/256 (owned FIPS 202 implementation, exported from the root) | FIPS 202 |
-| Hash | SHA-256 / SHA-512 / HMAC (owned FIPS 180-4 / RFC 2104 implementation) | FIPS 180-4 |
+| Hash | SHA-256 / SHA-384 / SHA-512 / HMAC (owned FIPS 180-4 / RFC 2104 implementation) | FIPS 180-4 |
 
 HQC (selected by NIST in March 2025 as a code-based backup KEM) lands once
 its draft standard and official ACVP vectors are settled — implementing
@@ -135,6 +135,8 @@ sizes, so they are listed once.
 | MLKEM768-P256 (ML-KEM-768 + P-256) | 1,249 | 32 | 1,153 | 32 |
 | MLKEM1024-P384 (ML-KEM-1024 + P-384) | 1,665 | 32 | 1,665 | 32 |
 | X25519 *(classical, for contrast)* | 32 | 32 | — | 32 |
+| P-256 *(classical ECDH, for contrast + HPKE DHKEM)* | 65 | 32 | — | 32 |
+| P-384 *(classical ECDH, for contrast + HPKE DHKEM)* | 97 | 48 | — | 48 |
 
 **Signatures**
 

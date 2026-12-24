@@ -17,6 +17,7 @@ export * from "./ml-dsa.js";
 export * from "./slh-dsa.js";
 export * from "./hybrid.js";
 export { x25519 } from "./ec/x25519.js";
+export { p256, p384 } from "./ec/nist.js";
 export {
   falcon512,
   falcon512padded,

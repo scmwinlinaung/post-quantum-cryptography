@@ -106,6 +106,19 @@ class NistCurve {
   final int seedBytes;
   final int pointBytes;
 
+  /// Registry-facing length aliases (the `p-256` / `p-384` rows describe
+  /// these): the keygen seed is the rejection-sampling budget, the secret
+  /// key and shared secret are field-element sized, the public key is an
+  /// uncompressed SEC 1 point.
+  int get seedLength => seedBytes;
+  int get publicKeyLength => pointBytes;
+  int get secretKeyLength => fieldBytes;
+  int get sharedSecretLength => fieldBytes;
+
+  /// Group order n (scalar range is [1, n); exposed for spec-defined
+  /// derivation loops such as HPKE DeriveKeyPair's candidate scan).
+  BigInt get order => _c.n;
+
   late final BigInt _p = _c.p;
   late final BigInt _n = _c.n;
   late final Jacobian _generator = Jacobian(_c.gx, _c.gy, BigInt.one);
