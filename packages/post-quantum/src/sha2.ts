@@ -190,23 +190,27 @@ export class Sha256 {
     if (this.finished) throw new Error('sha256: digest was already called');
     if (out.length < this.outputLen) throw new Error('sha256: output buffer too small');
     this.finished = true;
-    // Padding: 0x80, zeros, 64-bit big-endian bit length (high word zero:
-    // JS lengths stay far below 2^61 bytes).
+    // Padding: 0x80, zeros, 64-bit big-endian bit length. FIPS 180-4 §5.1.1
+    // requires the FULL 64-bit length — the high word is nonzero from 2^29
+    // bytes (512 MiB) up. (bits stays an exact double below 2^53, i.e. for
+    // every message up to 2^50 bytes.)
     this.buffer[this.bufferPos] = 0x80;
-    const bitsLow = (this.totalLen + this.bufferPos) * 8;
-    const lastWord = bitsLow % _2_32;
+    const bits = (this.totalLen + this.bufferPos) * 8;
+    const bitsHigh = Math.floor(bits / _2_32);
+    const bitsLow = bits % _2_32;
     if (this.bufferPos + 9 > this.blockLen) {
       // Terminator does not fit: pad this block, compress, pad another.
       for (let i = this.bufferPos + 1; i < this.blockLen; i++) this.buffer[i] = 0;
       sha256Compress(this.S, this.blockWords(this.buffer, 0));
       this.buffer.fill(0);
       const view2 = new DataView(this.buffer.buffer);
-      view2.setUint32(this.blockLen - 4, lastWord, false);
+      view2.setUint32(this.blockLen - 8, bitsHigh, false);
+      view2.setUint32(this.blockLen - 4, bitsLow, false);
     } else {
       for (let i = this.bufferPos + 1; i < this.blockLen - 4; i++) this.buffer[i] = 0;
       const view = new DataView(this.buffer.buffer);
-      view.setUint32(this.blockLen - 8, 0, false);
-      view.setUint32(this.blockLen - 4, lastWord, false);
+      view.setUint32(this.blockLen - 8, bitsHigh, false);
+      view.setUint32(this.blockLen - 4, bitsLow, false);
     }
     sha256Compress(this.S, this.blockWords(this.buffer, 0));
     const outView = new DataView(out.buffer, out.byteOffset, out.byteLength);

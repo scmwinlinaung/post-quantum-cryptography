@@ -18,7 +18,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
 const CHECK = process.argv.includes('--check');
-const VERSION = '0.4.0';
+const VERSION = '0.5.1';
 const OUT = join(ROOT, 'vectors', 'cross-language', `golden-v${VERSION}.json`);
 
 execSync('npm run build', { cwd: join(ROOT, 'packages', 'post-quantum'), stdio: 'inherit' });
@@ -232,6 +232,100 @@ for (const [set, slh] of [
       sigRnd: hex(sigRnd),
       okDet: `${inst.verify(sigDet, msg, h2b(pk))}`,
       okRnd: `${inst.verify(sigRnd, msg, h2b(pk))}`,
+    });
+  }
+}
+
+// --- Key encodings: COSE_Key (RFC 9964) + SPKI/PKCS#8/PEM (RFC 9881/9935) ---
+// Inputs come straight from the RFCs' own Appendix C examples (the same
+// vendored vectors/x509 files the unit suites use), so these pins are
+// oracle-backed: encodings must reproduce the RFC's raw key material and the
+// decoders must recover it — in BOTH suites, independently.
+{
+  const x509Vec = (rfc, level) => {
+    const d = JSON.parse(readFileSync(join(ROOT, 'vectors', 'x509', rfc), 'utf8'));
+    return {
+      seed: d.privateKeys.find((k) => k.level === level && k.format === 'seed'),
+      pub: d.publicKeys.find((k) => k.level === level),
+    };
+  };
+
+  // ML-DSA COSE_Key (RFC 9964 §7): one set (65) — the structure is identical
+  // across levels, only alg and pk length differ.
+  {
+    const { seed, pub } = x509Vec('rfc9881.json', 65);
+    const dsa = ts.ml_dsa65;
+    const coseBuf = ts.mlDsaToCoseKey(dsa, h2b(pub.publicKey), h2b(seed.seed));
+    const bare = ts.mlDsaToCoseKey(dsa, h2b(pub.publicKey));
+    const d1 = ts.mlDsaFromCoseKey(dsa, coseBuf);
+    const d2 = ts.mlDsaFromCoseKey(dsa, bare);
+    add('ml-dsa65-cose-key', 'ml-dsa-cose-key', { set: 'ML-DSA-65', seed: seed.seed, pub: pub.publicKey }, {
+      cose: hex(coseBuf),
+      coseBare: hex(bare),
+      pubBack: hex(d1.publicKey),
+      seedBack: hex(d1.seed),
+      pubBackBare: hex(d2.publicKey),
+    });
+  }
+
+  // ML-DSA-65 X.509 (RFC 9881): encode-from-RFC-seed must reproduce the
+  // RFC's DER byte-for-byte, and decoding the RFC's DER must recover the
+  // RFC's raw keys. 'both' form pins the seed→expandedKey consistency path.
+  {
+    const { seed, pub } = x509Vec('rfc9881.json', 65);
+    const dsa = ts.ml_dsa65;
+    const kp = dsa.keygen(h2b(seed.seed));
+    const spki = ts.mlDsaToSpki(dsa, h2b(pub.publicKey));
+    const pkcs8Seed = ts.mlDsaToPkcs8(dsa, { seed: h2b(seed.seed) });
+    const pkcs8Both = ts.mlDsaToPkcs8(dsa, { seed: h2b(seed.seed), secretKey: kp.secretKey }, { form: 'both' });
+    const pkcs8BothPk = ts.mlDsaToPkcs8(dsa, { seed: h2b(seed.seed), secretKey: kp.secretKey }, { form: 'both', includePublicKey: true });
+    const dBoth = ts.mlDsaFromPkcs8(dsa, pkcs8Both);
+    const dBothPk = ts.mlDsaFromPkcs8(dsa, pkcs8BothPk);
+    const dRfc = ts.mlDsaFromPkcs8(dsa, h2b(seed.privateKeyDer));
+    add('ml-dsa65-x509', 'ml-dsa-x509', {
+      set: 'ML-DSA-65',
+      seed: seed.seed,
+      pub: pub.publicKey,
+      rfcSpki: pub.spkiDer,
+      rfcPkcs8: seed.privateKeyDer,
+    }, {
+      spki: hex(spki),
+      spkiPub: hex(ts.mlDsaFromSpki(dsa, h2b(pub.spkiDer))),
+      pkcs8Seed: hex(pkcs8Seed),
+      rfcPkcs8SeedBack: hex(dRfc.seed),
+      pkcs8SeedPem: ts.pemEncode('PRIVATE KEY', pkcs8Seed),
+      pkcs8Both: hex(pkcs8Both),
+      pkcs8BothPk: hex(pkcs8BothPk),
+      bothForm: dBoth.form,
+      bothSeed: hex(dBoth.seed),
+      bothSk: hex(dBoth.expandedKey),
+      bothPk: hex(dBothPk.publicKey),
+    });
+  }
+
+  // ML-KEM-768 X.509 (RFC 9935) — same oracle shape, plus the expanded form.
+  {
+    const { seed, pub } = x509Vec('rfc9935.json', 768);
+    const kem = ts.ml_kem768;
+    const kp = kem.keygen(h2b(seed.seed));
+    const spki = ts.mlKemToSpki(kem, h2b(pub.publicKey));
+    const pkcs8Seed = ts.mlKemToPkcs8(kem, { seed: h2b(seed.seed) });
+    const pkcs8Expanded = ts.mlKemToPkcs8(kem, { secretKey: kp.secretKey }, { form: 'expanded' });
+    const dRfc = ts.mlKemFromPkcs8(kem, h2b(seed.privateKeyDer));
+    add('ml-kem768-x509', 'ml-kem-x509', {
+      set: 'ML-KEM-768',
+      seed: seed.seed,
+      pub: pub.publicKey,
+      rfcSpki: pub.spkiDer,
+      rfcPkcs8: seed.privateKeyDer,
+    }, {
+      spki: hex(spki),
+      spkiPub: hex(ts.mlKemFromSpki(kem, h2b(pub.spkiDer))),
+      pkcs8Seed: hex(pkcs8Seed),
+      rfcPkcs8SeedBack: hex(dRfc.seed),
+      pkcs8SeedPem: ts.pemEncode('PRIVATE KEY', pkcs8Seed),
+      pkcs8Expanded: hex(pkcs8Expanded),
+      expandedSk: hex(ts.mlKemFromPkcs8(kem, pkcs8Expanded).expandedKey),
     });
   }
 }

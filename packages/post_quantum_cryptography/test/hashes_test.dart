@@ -108,6 +108,42 @@ void main() {
       expect(bytes.every((b) => b == 0), isTrue);
     });
   });
+
+  // FIPS 180-4 §5.1.1 regression: the padding block carries the FULL 64-bit
+  // message length — a zeroed high word silently corrupts every digest from
+  // 2^29 bytes (512 MiB) up. Reference digests generated with CPython's
+  // hashlib (independent implementation); the +55 and +63 cases exercise
+  // both padding branches (terminator fits / spills to a second block).
+  group('sha2 64-bit length field at and beyond 2^29 bytes', () {
+    const cases = <(int mib, int extra, String want)>[
+      (
+        512,
+        0,
+        '9acca8e8c22201155389f65abbf6bc9723edc7384ead80503839f49dcc56d767',
+      ),
+      (
+        512,
+        55,
+        'ceaa6c09561edc188572c426a24911aec9ae03aff26bc516f30aee86a9cccb1b',
+      ),
+      (
+        512,
+        63,
+        '56a7b6d087f1fee2d664d83efe237e431adc59b0f6ad50c168b75095ad3dca9a',
+      ),
+    ];
+    for (final (mib, extra, want) in cases) {
+      test('$mib MiB + $extra bytes matches the hashlib reference', () {
+        final chunk = Uint8List(1 << 20);
+        final h = Sha256();
+        for (var i = 0; i < mib; i++) {
+          h.update(chunk);
+        }
+        h.update(Uint8List(extra));
+        expect(bytesToHex(h.digest()), want);
+      });
+    }
+  });
 }
 
 int min(int a, int b) => a < b ? a : b;

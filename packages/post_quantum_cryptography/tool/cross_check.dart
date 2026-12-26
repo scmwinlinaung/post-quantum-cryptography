@@ -25,6 +25,14 @@
 //   ml-dsa{44,65,87}-keygen      (+ seed 32B)          -> pk, sk
 //   ml-dsa{...}-sign             (+ sk, msg, ctx?, rnd?) -> sig
 //   ml-dsa{...}-verify           (+ sig, msg, pk, ctx?) -> ok
+//   ml-dsa{...}-cose             (+ seed 32B)          -> cose, coseBare, pubBack,
+//      seedBack, pubBackBare (RFC 9964 COSE_Key encodings + decode-back)
+//   ml-dsa{...}-x509             (+ seed 32B)          -> spki, spkiPub, pemPub,
+//      pemPubBack, pkcs8Seed, pkcs8SeedPem, seedBack, pkcs8Both, pkcs8BothPk,
+//      bothForm, bothSeed, bothSk, bothPk (RFC 9881 SPKI/PKCS#8 + RFC 7468 PEM)
+//   ml-kem{512,768,1024}-x509    (+ seed 64B d||z)     -> spki, spkiPub,
+//      pkcs8Seed, seedBack, pkcs8Expanded, expandedSk, pkcs8BothPk, bothForm,
+//      bothSeed, bothSk, bothPk (RFC 9935 SPKI/PKCS#8)
 //   xwing-keygen                 (+ seed 32B)          -> pk, sk
 //   xwing-encap                  (+ pk, randomness)    -> ct, ss
 //   xwing-decap                  (+ ct, sk)            -> ss
@@ -156,6 +164,24 @@ Map<String, String> _compute(Map<String, dynamic> c) {
       return _dsaOp(mlDsa65, c);
     case 'ml-dsa87-keygen':
       return _dsaOp(mlDsa87, c);
+    case 'ml-dsa44-cose':
+      return _mlDsaCoseOp(mlDsa44, c);
+    case 'ml-dsa65-cose':
+      return _mlDsaCoseOp(mlDsa65, c);
+    case 'ml-dsa87-cose':
+      return _mlDsaCoseOp(mlDsa87, c);
+    case 'ml-dsa44-x509':
+      return _mlDsaX509Op(mlDsa44, c);
+    case 'ml-dsa65-x509':
+      return _mlDsaX509Op(mlDsa65, c);
+    case 'ml-dsa87-x509':
+      return _mlDsaX509Op(mlDsa87, c);
+    case 'ml-kem512-x509':
+      return _mlKemX509Op(mlKem512, c);
+    case 'ml-kem768-x509':
+      return _mlKemX509Op(mlKem768, c);
+    case 'ml-kem1024-x509':
+      return _mlKemX509Op(mlKem1024, c);
     case 'xwing-keygen':
       return _xwingOp(c);
     case 'ml-kem768-p256-keygen':
@@ -273,6 +299,99 @@ Map<String, String> _slhOp(SlhDsa slh, Map<String, dynamic> c) {
     'sigHedged': bytesToHex(sigHedged),
     'ok': '$ok',
     'okBad': '$badOk',
+  };
+  wipe(kp.publicKey);
+  wipe(kp.secretKey);
+  return out;
+}
+
+/// ML-DSA COSE_Key (RFC 9964 §7): whole encodings compared byte-for-byte,
+/// decode-back fields pin the parser (seed carried verbatim, never expanded).
+Map<String, String> _mlDsaCoseOp(MlDsa dsa, Map<String, dynamic> c) {
+  final seed = _hex(c, 'seed');
+  final kp = dsa.keygen(seed);
+  final coseBuf = mlDsaToCoseKey(dsa, kp.publicKey, seed);
+  final bare = mlDsaToCoseKey(dsa, kp.publicKey);
+  final d1 = mlDsaFromCoseKey(dsa, coseBuf);
+  final d2 = mlDsaFromCoseKey(dsa, bare);
+  final out = {
+    'cose': bytesToHex(coseBuf),
+    'coseBare': bytesToHex(bare),
+    'pubBack': bytesToHex(d1.publicKey),
+    'seedBack': bytesToHex(d1.seed!),
+    'pubBackBare': bytesToHex(d2.publicKey),
+  };
+  wipe(kp.publicKey);
+  wipe(kp.secretKey);
+  return out;
+}
+
+/// ML-DSA SPKI + PKCS#8 + PEM (RFC 9881 / RFC 7468): all three PKCS#8 forms
+/// plus the optional [1] publicKey, decoded fields pinned cross-language.
+Map<String, String> _mlDsaX509Op(MlDsa dsa, Map<String, dynamic> c) {
+  final seed = _hex(c, 'seed');
+  final kp = dsa.keygen(seed);
+  final spki = mlDsaToSpki(dsa, kp.publicKey);
+  final pkcs8Seed = mlDsaToPkcs8(dsa, seed: seed);
+  final pkcs8Both = mlDsaToPkcs8(dsa,
+      seed: seed,
+      secretKey: kp.secretKey,
+      opts: const Pkcs8Opts(form: Pkcs8Form.both));
+  final pkcs8BothPk = mlDsaToPkcs8(dsa,
+      seed: seed,
+      secretKey: kp.secretKey,
+      opts: const Pkcs8Opts(form: Pkcs8Form.both, includePublicKey: true));
+  final dSeed = mlDsaFromPkcs8(dsa, pkcs8Seed);
+  final dBoth = mlDsaFromPkcs8(dsa, pkcs8BothPk);
+  final pem = pemEncode('PUBLIC KEY', spki);
+  final out = {
+    'spki': bytesToHex(spki),
+    'spkiPub': bytesToHex(mlDsaFromSpki(dsa, spki)),
+    'pemPub': pem,
+    'pemPubBack': bytesToHex(mlDsaFromSpki(dsa, pemDecode(pem))),
+    'pkcs8Seed': bytesToHex(pkcs8Seed),
+    'pkcs8SeedPem': pemEncode('PRIVATE KEY', pkcs8Seed),
+    'seedBack': bytesToHex(dSeed.seed!),
+    'pkcs8Both': bytesToHex(pkcs8Both),
+    'pkcs8BothPk': bytesToHex(pkcs8BothPk),
+    'bothForm': dBoth.form.name,
+    'bothSeed': bytesToHex(dBoth.seed!),
+    'bothSk': bytesToHex(dBoth.expandedKey!),
+    'bothPk': bytesToHex(dBoth.publicKey!),
+  };
+  wipe(kp.publicKey);
+  wipe(kp.secretKey);
+  return out;
+}
+
+/// ML-KEM SPKI + PKCS#8 (RFC 9935 / RFC 7468): seed / expanded / both forms
+/// plus the optional [1] publicKey, decoded fields pinned cross-language.
+Map<String, String> _mlKemX509Op(MlKem kem, Map<String, dynamic> c) {
+  final seed = _hex(c, 'seed');
+  final kp = kem.keygen(seed);
+  final spki = mlKemToSpki(kem, kp.publicKey);
+  final pkcs8Seed = mlKemToPkcs8(kem, seed: seed);
+  final pkcs8Expanded = mlKemToPkcs8(kem,
+      secretKey: kp.secretKey, opts: const Pkcs8Opts(form: Pkcs8Form.expanded));
+  final pkcs8BothPk = mlKemToPkcs8(kem,
+      seed: seed,
+      secretKey: kp.secretKey,
+      opts: const Pkcs8Opts(form: Pkcs8Form.both, includePublicKey: true));
+  final dSeed = mlKemFromPkcs8(kem, pkcs8Seed);
+  final dExp = mlKemFromPkcs8(kem, pkcs8Expanded);
+  final dBoth = mlKemFromPkcs8(kem, pkcs8BothPk);
+  final out = {
+    'spki': bytesToHex(spki),
+    'spkiPub': bytesToHex(mlKemFromSpki(kem, spki)),
+    'pkcs8Seed': bytesToHex(pkcs8Seed),
+    'seedBack': bytesToHex(dSeed.seed!),
+    'pkcs8Expanded': bytesToHex(pkcs8Expanded),
+    'expandedSk': bytesToHex(dExp.expandedKey!),
+    'pkcs8BothPk': bytesToHex(pkcs8BothPk),
+    'bothForm': dBoth.form.name,
+    'bothSeed': bytesToHex(dBoth.seed!),
+    'bothSk': bytesToHex(dBoth.expandedKey!),
+    'bothPk': bytesToHex(dBoth.publicKey!),
   };
   wipe(kp.publicKey);
   wipe(kp.secretKey);

@@ -50,7 +50,7 @@ const gates = [
   ['tsc --noEmit (TS twin)', '../../node_modules/.bin/tsc --noEmit', { cwd: 'packages/post-quantum', quiet: true }],
   ['build TS twin (dist)', 'npm run build -w @winlinaung/post-quantum', { quiet: true }],
   ['build demo-web (tsc + vite)', 'npm run build -w @winlinaung/demo-web', { quiet: true }],
-  ['cross-check (dart==js, 45 cases)', 'node scripts/cross-check.mjs', { quiet: true }],
+  ['cross-check (dart==js)', 'node scripts/cross-check.mjs', { quiet: true }],
   ['gen-golden --check', 'node scripts/gen-golden.mjs --check', { quiet: true }],
   ['registry parity', 'node scripts/check-registry-parity.mjs', { quiet: true }],
   ['fuzz', 'node scripts/fuzz.mjs', { quiet: true }],

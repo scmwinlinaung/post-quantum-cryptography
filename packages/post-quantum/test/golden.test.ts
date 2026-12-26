@@ -30,9 +30,22 @@ import {
   falcon1024padded,
 } from '../src/index.js';
 import { bytesToHex, hexToBytes } from '../src/utils.js';
+import {
+  mlDsaToCoseKey,
+  mlDsaFromCoseKey,
+  mlDsaToSpki,
+  mlDsaFromSpki,
+  mlDsaToPkcs8,
+  mlDsaFromPkcs8,
+  mlKemToSpki,
+  mlKemFromSpki,
+  mlKemToPkcs8,
+  mlKemFromPkcs8,
+  pemEncode,
+} from '../src/index.js';
 import { aes256CtrDrbg } from './drbg.js';
 
-const GOLDEN = resolve(import.meta.dirname, '../../../vectors/cross-language/golden-v0.4.0.json');
+const GOLDEN = resolve(import.meta.dirname, '../../../vectors/cross-language/golden-v0.5.1.json');
 const goldenExists = existsSync(GOLDEN);
 
 type GoldenCase = {
@@ -187,6 +200,67 @@ function computeCase(c: GoldenCase): Record<string, string> {
         okRnd: `${inst.verify(sigRnd, msg, kp.publicKey)}`,
       };
     }
+    case 'ml-dsa-cose-key': {
+      const dsa = DSAS[input.set as string]!;
+      const pub = hexToBytes(input.pub as string);
+      const seed = hexToBytes(input.seed as string);
+      const coseBuf = mlDsaToCoseKey(dsa, pub, seed);
+      const bare = mlDsaToCoseKey(dsa, pub);
+      const d1 = mlDsaFromCoseKey(dsa, coseBuf);
+      const d2 = mlDsaFromCoseKey(dsa, bare);
+      return {
+        cose: bytesToHex(coseBuf),
+        coseBare: bytesToHex(bare),
+        pubBack: bytesToHex(d1.publicKey),
+        seedBack: bytesToHex(d1.seed!),
+        pubBackBare: bytesToHex(d2.publicKey),
+      };
+    }
+    case 'ml-dsa-x509': {
+      const dsa = DSAS[input.set as string]!;
+      const pub = hexToBytes(input.pub as string);
+      const seed = hexToBytes(input.seed as string);
+      const kp = dsa.keygen(seed);
+      const spki = mlDsaToSpki(dsa, pub);
+      const pkcs8Seed = mlDsaToPkcs8(dsa, { seed });
+      const pkcs8Both = mlDsaToPkcs8(dsa, { seed, secretKey: kp.secretKey }, { form: 'both' });
+      const pkcs8BothPk = mlDsaToPkcs8(dsa, { seed, secretKey: kp.secretKey }, { form: 'both', includePublicKey: true });
+      const dBoth = mlDsaFromPkcs8(dsa, pkcs8Both);
+      const dBothPk = mlDsaFromPkcs8(dsa, pkcs8BothPk);
+      const dRfc = mlDsaFromPkcs8(dsa, hexToBytes(input.rfcPkcs8 as string));
+      return {
+        spki: bytesToHex(spki),
+        spkiPub: bytesToHex(mlDsaFromSpki(dsa, hexToBytes(input.rfcSpki as string))),
+        pkcs8Seed: bytesToHex(pkcs8Seed),
+        rfcPkcs8SeedBack: bytesToHex(dRfc.seed!),
+        pkcs8SeedPem: pemEncode('PRIVATE KEY', pkcs8Seed),
+        pkcs8Both: bytesToHex(pkcs8Both),
+        pkcs8BothPk: bytesToHex(pkcs8BothPk),
+        bothForm: dBoth.form,
+        bothSeed: bytesToHex(dBoth.seed!),
+        bothSk: bytesToHex(dBoth.expandedKey!),
+        bothPk: bytesToHex(dBothPk.publicKey!),
+      };
+    }
+    case 'ml-kem-x509': {
+      const kem = KEMS[input.set as string]!;
+      const pub = hexToBytes(input.pub as string);
+      const seed = hexToBytes(input.seed as string);
+      const kp = kem.keygen(seed);
+      const spki = mlKemToSpki(kem, pub);
+      const pkcs8Seed = mlKemToPkcs8(kem, { seed });
+      const pkcs8Expanded = mlKemToPkcs8(kem, { secretKey: kp.secretKey }, { form: 'expanded' });
+      const dRfc = mlKemFromPkcs8(kem, hexToBytes(input.rfcPkcs8 as string));
+      return {
+        spki: bytesToHex(spki),
+        spkiPub: bytesToHex(mlKemFromSpki(kem, hexToBytes(input.rfcSpki as string))),
+        pkcs8Seed: bytesToHex(pkcs8Seed),
+        rfcPkcs8SeedBack: bytesToHex(dRfc.seed!),
+        pkcs8SeedPem: pemEncode('PRIVATE KEY', pkcs8Seed),
+        pkcs8Expanded: bytesToHex(pkcs8Expanded),
+        expandedSk: bytesToHex(mlKemFromPkcs8(kem, pkcs8Expanded).expandedKey!),
+      };
+    }
     case 'hash-stream': {
       const chunks = (input.chunks as string[]).map((h) => hexToBytes(h));
       let len = 0;
@@ -219,7 +293,7 @@ function computeCase(c: GoldenCase): Record<string, string> {
 
 describe('cross-language golden pins (TS side)', () => {
   it('golden fixture exists', () => {
-    expect(goldenExists, 'commit vectors/cross-language/golden-v0.4.0.json (scripts/gen-golden.mjs)').toBe(true);
+    expect(goldenExists, 'commit vectors/cross-language/golden-v0.5.1.json (scripts/gen-golden.mjs)').toBe(true);
   });
 
   it('every case recomputes byte-exact', { timeout: 300_000 }, () => {

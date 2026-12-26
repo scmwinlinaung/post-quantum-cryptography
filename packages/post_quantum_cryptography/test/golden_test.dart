@@ -13,7 +13,7 @@ import 'package:test/test.dart';
 
 import 'drbg.dart';
 
-final goldenFile = File('../../vectors/cross-language/golden-v0.4.0.json');
+final goldenFile = File('../../vectors/cross-language/golden-v0.5.1.json');
 final goldenExists = goldenFile.existsSync();
 
 final kems = {
@@ -169,6 +169,77 @@ Map<String, String> computeCase(Map<String, dynamic> c) {
         'okDet': '${falcon.verify(sigDet, msg, kp.publicKey)}',
         'okRnd': '${falcon.verify(sigRnd, msg, kp.publicKey)}',
       };
+    case 'ml-dsa-cose-key':
+      final dsaCose = dsas[input['set'] as String]!;
+      final cosePub = hexToBytes(input['pub'] as String);
+      final coseSeed = hexToBytes(input['seed'] as String);
+      final coseBuf = mlDsaToCoseKey(dsaCose, cosePub, coseSeed);
+      final coseBare = mlDsaToCoseKey(dsaCose, cosePub);
+      final d1 = mlDsaFromCoseKey(dsaCose, coseBuf);
+      final d2 = mlDsaFromCoseKey(dsaCose, coseBare);
+      return {
+        'cose': bytesToHex(coseBuf),
+        'coseBare': bytesToHex(coseBare),
+        'pubBack': bytesToHex(d1.publicKey),
+        'seedBack': bytesToHex(d1.seed!),
+        'pubBackBare': bytesToHex(d2.publicKey),
+      };
+    case 'ml-dsa-x509':
+      final dsaX = dsas[input['set'] as String]!;
+      final xPub = hexToBytes(input['pub'] as String);
+      final xSeed = hexToBytes(input['seed'] as String);
+      final kp = dsaX.keygen(xSeed);
+      final spki = mlDsaToSpki(dsaX, xPub);
+      final pkcs8Seed = mlDsaToPkcs8(dsaX, seed: xSeed);
+      final pkcs8Both = mlDsaToPkcs8(dsaX,
+          seed: xSeed,
+          secretKey: kp.secretKey,
+          opts: const Pkcs8Opts(form: Pkcs8Form.both));
+      final pkcs8BothPk = mlDsaToPkcs8(dsaX,
+          seed: xSeed,
+          secretKey: kp.secretKey,
+          opts: const Pkcs8Opts(form: Pkcs8Form.both, includePublicKey: true));
+      final dBoth = mlDsaFromPkcs8(dsaX, pkcs8Both);
+      final dBothPk = mlDsaFromPkcs8(dsaX, pkcs8BothPk);
+      final dRfc =
+          mlDsaFromPkcs8(dsaX, hexToBytes(input['rfcPkcs8'] as String));
+      return {
+        'spki': bytesToHex(spki),
+        'spkiPub': bytesToHex(
+            mlDsaFromSpki(dsaX, hexToBytes(input['rfcSpki'] as String))),
+        'pkcs8Seed': bytesToHex(pkcs8Seed),
+        'rfcPkcs8SeedBack': bytesToHex(dRfc.seed!),
+        'pkcs8SeedPem': pemEncode('PRIVATE KEY', pkcs8Seed),
+        'pkcs8Both': bytesToHex(pkcs8Both),
+        'pkcs8BothPk': bytesToHex(pkcs8BothPk),
+        'bothForm': dBoth.form.name,
+        'bothSeed': bytesToHex(dBoth.seed!),
+        'bothSk': bytesToHex(dBoth.expandedKey!),
+        'bothPk': bytesToHex(dBothPk.publicKey!),
+      };
+    case 'ml-kem-x509':
+      final kemX = kems[input['set'] as String]!;
+      final kPub = hexToBytes(input['pub'] as String);
+      final kSeed = hexToBytes(input['seed'] as String);
+      final kkp = kemX.keygen(kSeed);
+      final kSpki = mlKemToSpki(kemX, kPub);
+      final kPkcs8Seed = mlKemToPkcs8(kemX, seed: kSeed);
+      final kPkcs8Expanded = mlKemToPkcs8(kemX,
+          secretKey: kkp.secretKey,
+          opts: const Pkcs8Opts(form: Pkcs8Form.expanded));
+      final kdRfc =
+          mlKemFromPkcs8(kemX, hexToBytes(input['rfcPkcs8'] as String));
+      return {
+        'spki': bytesToHex(kSpki),
+        'spkiPub': bytesToHex(
+            mlKemFromSpki(kemX, hexToBytes(input['rfcSpki'] as String))),
+        'pkcs8Seed': bytesToHex(kPkcs8Seed),
+        'rfcPkcs8SeedBack': bytesToHex(kdRfc.seed!),
+        'pkcs8SeedPem': pemEncode('PRIVATE KEY', kPkcs8Seed),
+        'pkcs8Expanded': bytesToHex(kPkcs8Expanded),
+        'expandedSk':
+            bytesToHex(mlKemFromPkcs8(kemX, kPkcs8Expanded).expandedKey!),
+      };
     case 'hash-stream':
       final chunks =
           (input['chunks'] as List).cast<String>().map(hexToBytes).toList();
@@ -198,7 +269,7 @@ void main() {
         expect(
           goldenExists,
           isTrue,
-          reason: 'commit vectors/cross-language/golden-v0.4.0.json '
+          reason: 'commit vectors/cross-language/golden-v0.5.1.json '
               '(scripts/gen-golden.mjs)',
         );
       });

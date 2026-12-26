@@ -14,6 +14,7 @@
 // exercised by the Dart suite's raw sponge and skipped here.
 
 import { readFileSync, existsSync } from "node:fs";
+import { createHash } from "node:crypto";
 import { join, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
@@ -480,4 +481,54 @@ describe("TurboSHAKE (RFC 9861, owned 12-round KP sponge)", () => {
     expect(() => turboShake128(msg, { dkLen: 16, domain: 0x00 })).toThrow();
     expect(() => turboShake128(msg, { dkLen: 16, domain: 0x80 })).toThrow();
   });
+});
+
+// FIPS 180-4 §5.1.1 regression: the padding block carries the FULL 64-bit
+// message length — a zeroed high word silently corrupts every digest from
+// 2^29 bytes (512 MiB) up. Streams past that boundary and checks against the
+// node:crypto oracle (the same independent implementation that flagged the
+// original defect).
+describe("sha2 64-bit length field at and beyond 2^29 bytes", () => {
+  const MIB = 1 << 20;
+  const stream = (
+    mib: number,
+    extraLen: number,
+    H: new () => { update(data: Uint8Array): unknown; digest(): Uint8Array },
+  ) => {
+    const h = new H();
+    const chunk = new Uint8Array(MIB);
+    for (let i = 0; i < mib; i++) h.update(chunk);
+    h.update(new Uint8Array(extraLen));
+    return bytesToHex(h.digest());
+  };
+
+  it(
+    "sha256: 512 MiB digest matches node:crypto (high length word nonzero)",
+    () => {
+      const ref = createHash("sha256");
+      ref.update(Buffer.alloc(512 * MIB, 0));
+      expect(stream(512, 0, Sha256)).toBe(ref.digest("hex"));
+    },
+    { timeout: 180_000 },
+  );
+
+  it(
+    "sha256: 512 MiB + 55 (padding overflow branch) matches node:crypto",
+    () => {
+      const ref = createHash("sha256");
+      ref.update(Buffer.alloc(512 * MIB + 55, 0));
+      expect(stream(512, 55, Sha256)).toBe(ref.digest("hex"));
+    },
+    { timeout: 180_000 },
+  );
+
+  it(
+    "sha512: 512 MiB digest matches node:crypto (128-bit length stays right)",
+    () => {
+      const ref = createHash("sha512");
+      ref.update(Buffer.alloc(512 * MIB, 0));
+      expect(stream(512, 0, Sha512)).toBe(ref.digest("hex"));
+    },
+    { timeout: 180_000 },
+  );
 });

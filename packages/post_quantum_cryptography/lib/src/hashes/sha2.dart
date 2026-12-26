@@ -231,11 +231,13 @@ class Sha256 implements Sha2Base {
       throw ArgumentError('sha256: output buffer too small');
     }
     _finished = true;
-    // Padding: 0x80, zeros, 64-bit big-endian bit length (high word zero:
-    // messages stay far below 2^61 bytes).
+    // Padding: 0x80, zeros, 64-bit big-endian bit length. FIPS 180-4 §5.1.1
+    // requires the FULL 64-bit length — the high word is nonzero from 2^29
+    // bytes (512 MiB) up.
     _buffer[_bufferPos] = 0x80;
     final bits = (_totalLen + _bufferPos) * 8;
     final lastWord = bits & _mask32;
+    final highWord = (bits >> 32) & _mask32;
     final view = ByteData.sublistView(_buffer);
     if (_bufferPos + 9 > blockLen) {
       // Terminator does not fit: pad this block, compress, pad another.
@@ -244,12 +246,13 @@ class Sha256 implements Sha2Base {
       }
       _compress(_bufferView, 0);
       _buffer.fillRange(0, blockLen, 0);
+      view.setUint32(blockLen - 8, highWord, Endian.big);
       view.setUint32(blockLen - 4, lastWord, Endian.big);
     } else {
       for (int i = _bufferPos + 1; i < blockLen - 4; i++) {
         _buffer[i] = 0;
       }
-      view.setUint32(blockLen - 8, 0, Endian.big);
+      view.setUint32(blockLen - 8, highWord, Endian.big);
       view.setUint32(blockLen - 4, lastWord, Endian.big);
     }
     _compress(_bufferView, 0);

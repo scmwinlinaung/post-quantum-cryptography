@@ -277,6 +277,73 @@ for (let i = 0; i < N; i++) {
   expectThrow('falcon1024 padded sig short', () => ts.falcon1024padded.verify(garbage(1279), garbage(50), garbage(1793)));
 }
 
+// --- Key-encoding invariants (RFC 9964 / 9935 / 9881 / 7468) -----------------
+// Garbage, truncated, and bit-flipped DER/CBOR into the strict decoders must
+// either throw a typed Error or return a decoded value — never crash, never a
+// non-Error throw. A flipped byte may legitimately re-parse as a DIFFERENT
+// valid key, so the decoder contract is throw-or-decode; wrong-length inputs
+// to the ENCODERS are API misuse and must always throw.
+{
+  /**
+   * Like expectThrowOrBytes, but for the decoders that return decoded
+   * objects / key byte strings instead of fixed-length outputs.
+   */
+  const expectThrowOrObject = (label, fn) => {
+    checks++;
+    let out;
+    try {
+      out = fn();
+    } catch (e) {
+      if (!(e instanceof Error) || e.message === 'Uncaught [object Object]') {
+        fail(`${label}: threw a non-Error (${e})`);
+      }
+      return;
+    }
+    if (typeof out !== 'object' || out === null) {
+      fail(`${label}: expected a decoded value or a typed Error, got ${out}`);
+    }
+  };
+  const flipOne = (u8) => {
+    const c = Uint8Array.from(u8);
+    c[Math.floor(rand() * c.length)] ^= 1 << Math.floor(rand() * 8);
+    return c;
+  };
+  for (const dsa of [ts.ml_dsa44, ts.ml_dsa65, ts.ml_dsa87]) {
+    const kp = dsa.keygen(garbage(32));
+    const seedBuf = garbage(32);
+    const cose = ts.mlDsaToCoseKey(dsa, kp.publicKey, seedBuf);
+    expectThrowOrObject('cose garbage', () => ts.mlDsaFromCoseKey(dsa, garbage(cose.length)));
+    expectThrowOrObject('cose truncated', () => ts.mlDsaFromCoseKey(dsa, cose.subarray(0, cose.length - 1)));
+    expectThrowOrObject('cose flipped', () => ts.mlDsaFromCoseKey(dsa, flipOne(cose)));
+    expectThrow('cose pk short', () => ts.mlDsaToCoseKey(dsa, garbage(kp.publicKey.length - 1)));
+    expectThrow('cose seed short', () => ts.mlDsaToCoseKey(dsa, kp.publicKey, garbage(31)));
+    const spki = ts.mlDsaToSpki(dsa, kp.publicKey);
+    expectThrowOrObject('spki garbage', () => ts.mlDsaFromSpki(dsa, garbage(spki.length)));
+    expectThrowOrObject('spki truncated', () => ts.mlDsaFromSpki(dsa, spki.subarray(0, spki.length - 1)));
+    expectThrowOrObject('spki flipped', () => ts.mlDsaFromSpki(dsa, flipOne(spki)));
+    expectThrow('spki pk short', () => ts.mlDsaToSpki(dsa, garbage(kp.publicKey.length - 1)));
+    const pkcs8 = ts.mlDsaToPkcs8(dsa, { seed: seedBuf });
+    expectThrowOrObject('pkcs8 garbage', () => ts.mlDsaFromPkcs8(dsa, garbage(pkcs8.length)));
+    expectThrowOrObject('pkcs8 truncated', () => ts.mlDsaFromPkcs8(dsa, pkcs8.subarray(0, pkcs8.length - 1)));
+    expectThrowOrObject('pkcs8 flipped', () => ts.mlDsaFromPkcs8(dsa, flipOne(pkcs8)));
+    expectThrow('pkcs8 seed short', () => ts.mlDsaToPkcs8(dsa, { seed: garbage(31) }));
+  }
+  for (const kem of [ts.ml_kem512, ts.ml_kem768, ts.ml_kem1024]) {
+    const kp = kem.keygen(garbage(64));
+    const seedBuf = garbage(64);
+    const spki = ts.mlKemToSpki(kem, kp.publicKey);
+    expectThrowOrObject('kem spki garbage', () => ts.mlKemFromSpki(kem, garbage(spki.length)));
+    expectThrowOrObject('kem spki truncated', () => ts.mlKemFromSpki(kem, spki.subarray(0, spki.length - 1)));
+    expectThrowOrObject('kem spki flipped', () => ts.mlKemFromSpki(kem, flipOne(spki)));
+    expectThrow('kem spki pk short', () => ts.mlKemToSpki(kem, garbage(kp.publicKey.length - 1)));
+    const pkcs8 = ts.mlKemToPkcs8(kem, { seed: seedBuf });
+    expectThrowOrObject('kem pkcs8 garbage', () => ts.mlKemFromPkcs8(kem, garbage(pkcs8.length)));
+    expectThrowOrObject('kem pkcs8 truncated', () => ts.mlKemFromPkcs8(kem, pkcs8.subarray(0, pkcs8.length - 1)));
+    expectThrowOrObject('kem pkcs8 flipped', () => ts.mlKemFromPkcs8(kem, flipOne(pkcs8)));
+    expectThrow('kem pkcs8 seed short', () => ts.mlKemToPkcs8(kem, { seed: garbage(63) }));
+  }
+}
+
 // --- Phase B: cross-platform implicit-rejection differential ------------------
 const DIFF_PER_SET = 8;
 const diffCases = [];

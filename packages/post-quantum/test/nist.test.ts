@@ -73,7 +73,12 @@ describe('node:crypto differential', () => {
         const b = createECDH(node);
         a.generateKeys();
         b.generateKeys();
-        const sk = new Uint8Array(a.getPrivateKey());
+        // OpenSSL strips the leading zero byte when the scalar happens to be
+        // below 2^(fieldBits-8) (~1/256 of keys) — left-pad back to the field
+        // length, exactly what DER INTEGER decoding would do.
+        const raw = new Uint8Array(a.getPrivateKey());
+        const sk = new Uint8Array(curve.fieldBytes);
+        sk.set(raw, curve.fieldBytes - raw.length);
         const pub = new Uint8Array(a.getPublicKey(null, 'uncompressed'));
         // Re-derive the public key from the raw scalar.
         expect(bytesToHex(curve.getPublicKey(sk)), `${curve.name} pk #${i}`).toBe(

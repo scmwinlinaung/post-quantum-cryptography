@@ -10,8 +10,9 @@
 //
 // Coverage: SHA-3/SHAKE hash streams, plus ML-KEM, X25519, X-Wing, ML-DSA,
 // SLH-DSA and Falcon keygen/encapsulate/decapsulate/sign/verify ops (vs the
-// TS twin's built dist). Every hash/XOF here is the twin's OWNED
-// implementation (src/hash.ts). Deterministic seeds only — failures are
+// TS twin's built dist), and the key encodings (RFC 9964 COSE_Key, RFC 9935 /
+// RFC 9881 SPKI + PKCS#8, RFC 7468 PEM). Every hash/XOF here is the twin's
+// OWNED implementation (src/hash.ts). Deterministic seeds only — failures are
 // reproducible byte-for-byte.
 
 import { execSync, spawnSync } from 'node:child_process';
@@ -169,6 +170,23 @@ for (const [algo, dsa] of Object.entries(DSAS)) {
   }
 }
 
+// Key encodings (RFC 9964 COSE_Key / RFC 9935 + RFC 9881 SPKI & PKCS#8 /
+// RFC 7468 PEM): whole encodings are compared byte-for-byte and decode-back
+// fields pin the parsers. Keys come from the same deterministic seeds as the
+// sign cases; ML-DSA seeds are carried verbatim (never expanded at decode).
+for (const [algo, dsa] of Object.entries(DSAS)) {
+  const seed = randomBytes(32);
+  CASES.push({ name: `case${n++}-${algo}-cose`, algo: `${algo}-cose`, seed: hex(seed) });
+  CASES.push({ name: `case${n++}-${algo}-x509`, algo: `${algo}-x509`, seed: hex(seed) });
+}
+for (const [algo, kem] of Object.entries(KEMS)) {
+  CASES.push({
+    name: `case${n++}-${algo}-x509`,
+    algo: `${algo}-x509`,
+    seed: hex(randomBytes(64)), // d || z
+  });
+}
+
 // X-Wing: 2 seeds (each checks decap and the tampered ML-KEM half rejection).
 for (let i = 0; i < 2; i++) {
   CASES.push({
@@ -304,6 +322,79 @@ function tsCompute(c) {
       badSig[badSig.length >> 1] = badSig[badSig.length >> 1] ^ 0x01;
       const okBad = dsa.verify(badSig, msg, kp.publicKey, { context: ctx });
       return { pk: hex(kp.publicKey), sk: hex(kp.secretKey), sig: hex(sig), ok: `${ok}`, okBad: `${okBad}` };
+    }
+    case 'ml-dsa44-cose':
+    case 'ml-dsa65-cose':
+    case 'ml-dsa87-cose': {
+      const dsa = DSAS[c.algo.replace('-cose', '')];
+      const seedBuf = Buffer.from(c.seed, 'hex');
+      const kp = dsa.keygen(seedBuf);
+      const coseBuf = ts.mlDsaToCoseKey(dsa, kp.publicKey, seedBuf);
+      const bare = ts.mlDsaToCoseKey(dsa, kp.publicKey);
+      const d1 = ts.mlDsaFromCoseKey(dsa, coseBuf);
+      const d2 = ts.mlDsaFromCoseKey(dsa, bare);
+      return {
+        cose: hex(coseBuf),
+        coseBare: hex(bare),
+        pubBack: hex(d1.publicKey),
+        seedBack: hex(d1.seed),
+        pubBackBare: hex(d2.publicKey),
+      };
+    }
+    case 'ml-dsa44-x509':
+    case 'ml-dsa65-x509':
+    case 'ml-dsa87-x509': {
+      const dsa = DSAS[c.algo.replace('-x509', '')];
+      const seedBuf = Buffer.from(c.seed, 'hex');
+      const kp = dsa.keygen(seedBuf);
+      const spki = ts.mlDsaToSpki(dsa, kp.publicKey);
+      const pkcs8Seed = ts.mlDsaToPkcs8(dsa, { seed: seedBuf });
+      const pkcs8Both = ts.mlDsaToPkcs8(dsa, { seed: seedBuf, secretKey: kp.secretKey }, { form: 'both' });
+      const pkcs8BothPk = ts.mlDsaToPkcs8(dsa, { seed: seedBuf, secretKey: kp.secretKey }, { form: 'both', includePublicKey: true });
+      const dSeed = ts.mlDsaFromPkcs8(dsa, pkcs8Seed);
+      const dBoth = ts.mlDsaFromPkcs8(dsa, pkcs8BothPk);
+      return {
+        spki: hex(spki),
+        spkiPub: hex(ts.mlDsaFromSpki(dsa, spki)),
+        pemPub: ts.pemEncode('PUBLIC KEY', spki),
+        pemPubBack: hex(ts.mlDsaFromSpki(dsa, ts.pemDecode(ts.pemEncode('PUBLIC KEY', spki)))),
+        pkcs8Seed: hex(pkcs8Seed),
+        pkcs8SeedPem: ts.pemEncode('PRIVATE KEY', pkcs8Seed),
+        seedBack: hex(dSeed.seed),
+        pkcs8Both: hex(pkcs8Both),
+        pkcs8BothPk: hex(pkcs8BothPk),
+        bothForm: dBoth.form,
+        bothSeed: hex(dBoth.seed),
+        bothSk: hex(dBoth.expandedKey),
+        bothPk: hex(dBoth.publicKey),
+      };
+    }
+    case 'ml-kem512-x509':
+    case 'ml-kem768-x509':
+    case 'ml-kem1024-x509': {
+      const kem = KEMS[c.algo.replace('-x509', '')];
+      const seedBuf = Buffer.from(c.seed, 'hex');
+      const kp = kem.keygen(seedBuf);
+      const spki = ts.mlKemToSpki(kem, kp.publicKey);
+      const pkcs8Seed = ts.mlKemToPkcs8(kem, { seed: seedBuf });
+      const pkcs8Expanded = ts.mlKemToPkcs8(kem, { secretKey: kp.secretKey }, { form: 'expanded' });
+      const pkcs8BothPk = ts.mlKemToPkcs8(kem, { seed: seedBuf, secretKey: kp.secretKey }, { form: 'both', includePublicKey: true });
+      const dSeed = ts.mlKemFromPkcs8(kem, pkcs8Seed);
+      const dExp = ts.mlKemFromPkcs8(kem, pkcs8Expanded);
+      const dBoth = ts.mlKemFromPkcs8(kem, pkcs8BothPk);
+      return {
+        spki: hex(spki),
+        spkiPub: hex(ts.mlKemFromSpki(kem, spki)),
+        pkcs8Seed: hex(pkcs8Seed),
+        seedBack: hex(dSeed.seed),
+        pkcs8Expanded: hex(pkcs8Expanded),
+        expandedSk: hex(dExp.expandedKey),
+        pkcs8BothPk: hex(pkcs8BothPk),
+        bothForm: dBoth.form,
+        bothSeed: hex(dBoth.seed),
+        bothSk: hex(dBoth.expandedKey),
+        bothPk: hex(dBoth.publicKey),
+      };
     }
     case 'xwing-keygen': {
       const kp = ts.ml_kem768_x25519.keygen(Buffer.from(c.seed, 'hex'));
@@ -479,7 +570,7 @@ try {
     console.error(`cross-check FAILED: ${mismatches} mismatch(es) — PRNG seed ${SEED}`);
     process.exitCode = 1;
   } else {
-    console.log(`cross-check: ${CASES.length} cases agree in both directions (hashes, ML-KEM, X25519, ML-DSA, X-Wing, CG hybrids, SLH-DSA, Falcon)`);
+    console.log(`cross-check: ${CASES.length} cases agree in both directions (hashes, ML-KEM, X25519, ML-DSA, X-Wing, CG hybrids, SLH-DSA, Falcon, COSE/X.509 key encodings)`);
   }
 } finally {
   rmSync(tmp, { recursive: true, force: true });

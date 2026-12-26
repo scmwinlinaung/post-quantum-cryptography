@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.5.1
+
+- **SHA-256 FIPS 180-4 §5.1.1 fix** — the padding block wrote the high word
+  of the 64-bit message length as zero, corrupting every digest of an input
+  of 2^29 bytes (512 MiB) or more (affects `sha256` one-shot and streaming,
+  `hmac(sha256, ...)` — and only these; SHA-384/SHA-512 write the full length
+  and were never affected). Fixed in both twins; regression tests stream
+  512 MiB + {0, 55, 63} bytes against independent references (`node:crypto`
+  for the TS suite, CPython `hashlib` digests for the Dart suite), covering
+  both padding branches. Found by an external code review, reproduced and
+  confirmed against node:crypto before the fix.
+- **Validation-regime hardening for the key encodings**: the RFC 9964 /
+  RFC 9935 / RFC 9881 / RFC 7468 modules are now covered by the
+  cross-language differential (`scripts/cross-check.mjs` — 58 cases, both
+  directions), the golden fixture (`golden-v0.5.0.json` — three new
+  oracle-backed cases whose inputs are the RFC Appendix C examples
+  themselves), and the bounded fuzzer (`scripts/fuzz.mjs` — garbage,
+  truncated, and bit-flipped DER/CBOR into every new decoder must throw a
+  typed error or decode, never crash).
+
 ## 0.5.0
 
 - **ML-DSA COSE_Key (RFC 9964)** — the AKP (Algorithm Key Pair) key type:
