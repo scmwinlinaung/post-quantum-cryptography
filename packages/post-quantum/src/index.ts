@@ -16,6 +16,8 @@ export * from "./ml-kem.js";
 export * from "./ml-dsa.js";
 export * from "./slh-dsa.js";
 export * from "./hybrid.js";
+export * from "./x509.js";
+export * from "./cose.js";
 export { x25519 } from "./ec/x25519.js";
 export { p256, p384 } from "./ec/nist.js";
 export {

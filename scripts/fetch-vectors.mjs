@@ -593,6 +593,255 @@ for (const spec of HYBRID_SPECS) {
   }
 }
 
+// --------------------------------------------------------------------- x509 --
+// RFC 9935 (ML-KEM in X.509) and RFC 9881 (ML-DSA in X.509) Appendix C
+// examples — the official oracle for the key-encoding module: private keys
+// in seed/expanded/both PKCS#8 forms, public keys in SPKI, and deliberately
+// bad private keys (inconsistent seed vs expandedKey) for negative tests.
+// All examples derive from the seed 000102...1e1f, so the DER contents are
+// additionally cross-checkable against the package's own KeyGen_internal.
+{
+  const X509_DIR = join(ROOT, 'vectors', 'x509');
+  mkdirSync(X509_DIR, { recursive: true });
+
+  // Minimal DER walk used only to project fixture fields (fetch-time tool,
+  // mirrors the x509 module's reader semantics).
+  const derRead = (buf, pos, expectTag) => {
+    const tag = buf[pos];
+    if (tag !== expectTag) throw new Error(`der: expected tag 0x${expectTag.toString(16)}, got 0x${tag.toString(16)} at ${pos}`);
+    const first = buf[pos + 1];
+    let len, header;
+    if (first < 0x80) { len = first; header = 2; }
+    else if (first === 0x80) throw new Error('der: indefinite length not allowed');
+    else {
+      const n = first & 0x7f;
+      if (n === 0 || n > 4 || buf[pos + 2] === 0) throw new Error('der: non-minimal length');
+      len = 0;
+      for (let i = 0; i < n; i++) len = len * 256 + buf[pos + 2 + i];
+      if (len < (1 << (8 * (n - 1)))) throw new Error('der: non-minimal length');
+      header = 2 + n;
+    }
+    if (pos + header + len > buf.length) throw new Error('der: truncated');
+    return { content: buf.subarray(pos + header, pos + header + len), next: pos + header + len };
+  };
+  const oidToDotted = (content) => {
+    const arcs = [Math.floor(content[0] / 40), content[0] % 40];
+    let v = 0n;
+    for (let i = 1; i < content.length; i++) {
+      v = (v << 7n) | BigInt(content[i] & 0x7f);
+      if (!(content[i] & 0x80)) { arcs.push(Number(v)); v = 0n; }
+    }
+    return arcs.join('.');
+  };
+
+  const parsePemBlocks = (txt, sectionStart) => {
+    const blocks = [];
+    const lines = txt.slice(txt.indexOf(sectionStart)).split('\n');
+    let currentSection = '';
+    let buf = [];
+    let inPem = false;
+    for (const raw of lines) {
+      const line = raw.trim();
+      const heading = line.match(/^(C\.\d+(?:\.\d+)*\.)\s+(.*)$/);
+      if (heading && !inPem) currentSection = `${heading[1]} ${heading[2]}`;
+      if (line.startsWith('-----BEGIN PRIVATE KEY-----') || line.startsWith('-----BEGIN PUBLIC KEY-----')) {
+        inPem = true;
+        buf = [line];
+      } else if (inPem && (line.startsWith('-----END PRIVATE KEY-----') || line.startsWith('-----END PUBLIC KEY-----'))) {
+        buf.push(line);
+        blocks.push({ section: currentSection, pem: buf.join('\n') + '\n' });
+        inPem = false;
+      } else if (inPem) {
+        buf.push(line);
+      }
+    }
+    return blocks;
+  };
+
+  // Parse a PKCS#8 OneAsymmetricKey DER: {version, algId{oid}, privateKey OCTET
+  // STRING {CHOICE 0x80 seed | 0x04 expanded | 0x30 SEQ{04 seed, 04 expanded}},
+  // optional [1] BIT STRING publicKey}. Returns projected fixture fields.
+  const parsePkcs8 = (der, expectPkLen, expectExpandedLen) => {
+    const top = derRead(der, 0, 0x30);
+    if (top.next !== der.length) throw new Error('pkcs8: trailing bytes');
+    let pos = 0; const c = top.content;
+    const version = derRead(c, pos, 0x02);
+    const ver = version.content[0];
+    pos = version.next;
+    const alg = derRead(c, pos, 0x30);
+    const oid = derRead(alg.content, 0, 0x06);
+    if (oid.next !== alg.content.length) throw new Error('pkcs8: AlgorithmIdentifier parameters must be absent');
+    pos = alg.next;
+    const priv = derRead(c, pos, 0x04);
+    pos = priv.next;
+    let publicKey;
+    if (pos < c.length) {
+      // Optional [1] EXPLICIT: tag 0xA1 wraps a BIT STRING (unused-bits 0x00).
+      const a1 = derRead(c, pos, 0xa1);
+      const bs = derRead(a1.content, 0, 0x03);
+      if (bs.content[0] !== 0) throw new Error('pkcs8: BIT STRING unused bits != 0');
+      publicKey = bs.content.subarray(1);
+      pos = a1.next;
+    }
+    if (pos !== c.length) throw new Error('pkcs8: inner trailing bytes');
+    const choice = priv.content;
+    let format, seed, expandedKey;
+    // CHOICE dispatched by tag; every alternative is length-prefixed DER
+    // ([0] 0x80 is context-specific PRIMITIVE — IMPLICIT OCTET STRING).
+    if (choice[0] === 0x80) {
+      format = 'seed';
+      const r = derRead(choice, 0, 0x80);
+      if (r.next !== choice.length) throw new Error('pkcs8: seed trailing bytes');
+      seed = r.content;
+      if (seed.length !== 64 && seed.length !== 32) throw new Error(`pkcs8: bad seed length ${seed.length}`);
+    } else if (choice[0] === 0x04) {
+      format = 'expanded';
+      const r = derRead(choice, 0, 0x04);
+      if (r.next !== choice.length) throw new Error('pkcs8: expandedKey trailing bytes');
+      expandedKey = r.content;
+      if (expandedKey.length !== expectExpandedLen) throw new Error(`pkcs8: expandedKey ${expandedKey.length} != ${expectExpandedLen}`);
+    } else if (choice[0] === 0x30) {
+      format = 'both';
+      const seq = derRead(choice, 0, 0x30);
+      if (seq.next !== choice.length) throw new Error('pkcs8: both-format trailing bytes');
+      const inner = derRead(seq.content, 0, 0x04);
+      seed = inner.content;
+      const inner2 = derRead(seq.content, inner.next, 0x04);
+      expandedKey = inner2.content;
+      if (inner2.next !== seq.content.length) throw new Error('pkcs8: both-format trailing bytes');
+      if (expandedKey.length !== expectExpandedLen) throw new Error(`pkcs8: expandedKey ${expandedKey.length} != ${expectExpandedLen}`);
+    } else {
+      throw new Error(`pkcs8: unknown CHOICE tag 0x${choice[0].toString(16)}`);
+    }
+    return { version: ver, oid: oidToDotted(oid.content), format, seed, expandedKey, publicKey };
+  };
+
+  const rfcX509 = async (rfcNumber, family, levels, expandedLens, pkLens, seedHexLen) => {
+    const res = await fetch(`https://www.rfc-editor.org/rfc/rfc${rfcNumber}.txt`);
+    if (!res.ok) throw new Error(`fetch failed for rfc${rfcNumber}.txt: HTTP ${res.status}`);
+    const txt = await res.text();
+    const pemBlocks = parsePemBlocks(txt, 'C.1.  Example Private Keys');
+    if (pemBlocks.length < 12) throw new Error(`rfc${rfcNumber}: expected >= 12 PEM blocks, got ${pemBlocks.length}`);
+    const levelByHeading = (s) => {
+      const m = s.match(/C\.1\.(\d)\./);
+      return levels[Number(m[1]) - 1];
+    };
+    const formatByHeading = (s) => {
+      const m = s.match(/C\.1\.\d\.(\d)\./);
+      return { 1: 'seed', 2: 'expanded', 3: 'both' }[Number(m[1])];
+    };
+    const privateKeys = [];
+    const badKeys = [];
+    for (const b of pemBlocks) {
+      if (b.section.startsWith('C.4')) {
+        // All C.4 negative examples are for the lowest security level
+        // (ML-KEM-512 / ML-DSA-44 per the RFC prose). Record the CHOICE tag
+        // so tests know each case's import-time contract: 'both'-format keys
+        // fail the seed-consistency check at import; expanded-only mutated
+        // keys parse at import and fail at first decapsulate (FIPS 203 §7.3).
+        const badDer = Buffer.from(b.pem.match(/-----BEGIN PRIVATE KEY-----([\s\S]*?)-----END PRIVATE KEY-----/)[1].replace(/\s/g, ''), 'base64');
+        // Walk to the CHOICE tag inside the privateKey OCTET STRING:
+        // outer hdr + version TLV + algId TLV lands on the OCTET STRING,
+        // whose first two bytes are its header — the next byte is the tag.
+        // Use derRead (defined above) to walk properly at any depth.
+        const outer = derRead(badDer, 0, 0x30);
+        const ver = derRead(outer.content, 0, 0x02);
+        const alg = derRead(outer.content, ver.next, 0x30);
+        const priv = derRead(outer.content, alg.next, 0x04);
+        const format = { 0x80: 'seed', 0x04: 'expanded', 0x30: 'both' }[priv.content[0]] ?? 'unknown';
+        badKeys.push({
+          section: b.section,
+          level: levels[0],
+          format,
+          der: badDer.toString('hex'),
+        });
+        continue;
+      }
+      if (!/C\.1\.\d\.\d\./.test(b.section)) continue; // good private keys live in C.1.x.y sub-sections (Seed/Expanded/Both Format)
+      const level = levelByHeading(b.section);
+      const format = formatByHeading(b.section);
+      const der = Buffer.from(b.pem.replace(/-----(BEGIN|END) PRIVATE KEY-----/g, '').replace(/\s/g, ''), 'base64');
+      const parsed = parsePkcs8(der, pkLens[levels.indexOf(level)], expandedLens[levels.indexOf(level)]);
+      if (parsed.format !== format) throw new Error(`rfc${rfcNumber}: format heading ${format} != parsed ${parsed.format}`);
+      const expectedOid = family === 'ML-KEM'
+        ? `2.16.840.1.101.3.4.4.${levels.indexOf(level) + 1}`
+        : `2.16.840.1.101.3.4.3.${17 + levels.indexOf(level)}`;
+      if (parsed.oid !== expectedOid) throw new Error(`rfc${rfcNumber}: OID ${parsed.oid} != ${expectedOid}`);
+      const seedHex = parsed.seed ? parsed.seed.toString('hex') : '';
+      if (parsed.format === 'seed' || parsed.format === 'both') {
+        // The RFC's fixed example seed is the incrementing byte pattern
+        // 000102...<len-1> (64 B for ML-KEM, 32 B for ML-DSA).
+        const pattern = Array.from({ length: seedHexLen }, (_, i) => i)
+          .map((b) => b.toString(16).padStart(2, '0')).join('');
+        if (seedHex !== pattern) throw new Error(`rfc${rfcNumber}: seed ${seedHex.slice(0, 24)} != incrementing pattern`);
+      }
+      privateKeys.push({
+        level,
+        format,
+        oid: parsed.oid,
+        seed: seedHex,
+        expandedKey: parsed.expandedKey ? parsed.expandedKey.toString('hex') : '',
+        privateKeyDer: der.toString('hex'),
+        version: parsed.version,
+      });
+    }
+    // Public keys: three sequential PEMs under C.2 (no sub-headings; the
+    // prose names the parameter set). Order of appearance = levels order,
+    // verified by the OID check below.
+    const publicKeys = [];
+    const pubBlocks = pemBlocks.filter((b) => b.section.startsWith('C.2'));
+    for (const b of pubBlocks) {
+      const idx = publicKeys.length;
+      if (idx >= levels.length) throw new Error(`rfc${rfcNumber}: more public-key PEMs than parameter sets`);
+      const level = levels[idx];
+      const spkiDer = Buffer.from(b.pem.replace(/-----(BEGIN|END) PUBLIC KEY-----/g, '').replace(/\s/g, ''), 'base64');
+      const top = derRead(spkiDer, 0, 0x30);
+      const alg = derRead(top.content, 0, 0x30);
+      const oid = derRead(alg.content, 0, 0x06);
+      const bs = derRead(top.content, alg.next, 0x03);
+      if (bs.content[0] !== 0) throw new Error(`rfc${rfcNumber}: SPKI unused bits != 0`);
+      const pk = bs.content.subarray(1);
+      if (pk.length !== pkLens[levels.indexOf(level)]) throw new Error(`rfc${rfcNumber}: pk ${pk.length} != ${pkLens[levels.indexOf(level)]}`);
+      const expectedOid = family === 'ML-KEM'
+        ? `2.16.840.1.101.3.4.4.${idx + 1}`
+        : `2.16.840.1.101.3.4.3.${17 + idx}`;
+      const oidStr = oidToDotted(oid.content);
+      if (oidStr !== expectedOid) throw new Error(`rfc${rfcNumber}: public OID ${oidStr} != ${expectedOid}`);
+      publicKeys.push({
+        level,
+        oid: oidStr,
+        publicKey: pk.toString('hex'),
+        spkiDer: spkiDer.toString('hex'),
+      });
+    }
+    if (privateKeys.length !== 9) {
+      throw new Error(`rfc${rfcNumber}: expected 9 good private keys, got ${privateKeys.length}`);
+    }
+    if (publicKeys.length !== 3) {
+      throw new Error(`rfc${rfcNumber}: expected 3 public keys, got ${publicKeys.length}`);
+    }
+    void badKeys;
+    writeFileSync(
+      join(X509_DIR, `rfc${rfcNumber}.json`),
+      JSON.stringify({ algorithm: family, source: `RFC ${rfcNumber} Appendix C (official examples, seed 000102...1e1f)`, privateKeys, publicKeys }, null, 1),
+    );
+    console.log(`fetched rfc${rfcNumber}.json (${privateKeys.length} private + ${publicKeys.length} public keys)`);
+
+    if (badKeys.length > 0) {
+      writeFileSync(
+        join(X509_DIR, `rfc${rfcNumber}-bad.json`),
+        JSON.stringify({ algorithm: family, source: `RFC ${rfcNumber} Appendix C.4 (inconsistent keys — MUST be rejected)`, cases: badKeys }, null, 1),
+      );
+      console.log(`fetched rfc${rfcNumber}-bad.json (${badKeys.length} negative cases)`);
+    }
+  };
+
+  // RFC 9935: ML-KEM-512/768/1024 — expandedKey 1632/2400/3168, pk 800/1184/1568, seed 64 B.
+  // RFC 9881: ML-DSA-44/65/87 — expandedKey 2560/4032/4896, pk 1312/1952/2592, seed 32 B.
+  await rfcX509(9935, 'ML-KEM', [512, 768, 1024], [1632, 2400, 3168], [800, 1184, 1568], 64);
+  await rfcX509(9881, 'ML-DSA', [44, 65, 87], [2560, 4032, 4896], [1312, 1952, 2592], 32);
+}
+
 // ------------------------------------------------------------- wycheproof --
 // Google's Project Wycheproof ECDH suites for the two NIST curves the CG
 // hybrids use — the adversarial oracle for the new Weierstrass code (valid

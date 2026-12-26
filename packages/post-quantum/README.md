@@ -100,6 +100,7 @@ and byte-identical outputs to its Dart twin
 | Signature | Falcon-512 / 1024 (+ padded variants) | Falcon round 3 (FN-DSA pending FIPS 206) |
 | Hash | SHA3-256/384/512, SHAKE128/256 (owned FIPS 202 implementation, exported from the root) | FIPS 202 |
 | Hash | SHA-256 / SHA-384 / SHA-512 / HMAC (owned FIPS 180-4 / RFC 2104 implementation) | FIPS 180-4 |
+| Key encoding | ML-DSA COSE_Key (RFC 9964); ML-KEM / ML-DSA SPKI, PKCS#8, PEM (RFC 9935 / RFC 9881 / RFC 7468) | RFC 9052 / 9935 / 9881 |
 
 HQC (selected by NIST in March 2025 as a code-based backup KEM) lands once
 its draft standard and official ACVP vectors are settled — implementing
@@ -113,6 +114,7 @@ byte-for-byte cross-language checks):
 - **v0.2.0**: SLH-DSA (all 12 variants) + SHA-256/SHA-512/HMAC
 - **v0.3.0**: Falcon-512/1024 + padded (round 3)
 - **v0.4.0**: P-256/P-384 curve-growing hybrids (MLKEM768-P256, MLKEM1024-P384)
+- **v0.5.0**: key encodings — ML-DSA COSE_Key (RFC 9964) and ML-KEM / ML-DSA X.509 SPKI + PKCS#8 + PEM (RFC 9935 / RFC 9881), RFC Appendix C example vectors as the oracle
 - **later** *(planned)*: HashML-DSA (FIPS 204 §5.4 pre-hash), externalMu,
   FN-DSA (FIPS 206, when final), HQC
 
@@ -231,6 +233,16 @@ const fMsg = falcon512.attached.open(fSealed, fKeys.publicKey); // message
 import { sha256, sha512, hmac } from '@winlinaung/post-quantum';
 const digest = sha256(new TextEncoder().encode('hello'));
 const mac = hmac(sha256, keyBytes, part1, part2);
+
+// Key encodings (RFC 9964 / RFC 9935 / RFC 9881) — byte-exact with the
+// RFC Appendix C examples and the Dart twin:
+import { ml_dsa44, mlDsaToSpki, mlDsaToPkcs8, mlDsaFromPkcs8, pemEncode } from '@winlinaung/post-quantum';
+const dsaKeys = ml_dsa44.keygen();
+const spkiPem = pemEncode('PUBLIC KEY', mlDsaToSpki(ml_dsa44, dsaKeys.publicKey));
+const seed = dsaKeys.secretKey.slice(0, 32);                        // ML-DSA PK seed ξ
+const pkcs8 = mlDsaToPkcs8(ml_dsa44, { seed }, { form: 'seed' });   // or 'expanded' / 'both'
+const back = mlDsaFromPkcs8(ml_dsa44, pkcs8);                       // { form, seed?, expandedKey?, publicKey? }
+const cose = mlDsaToCoseKey(ml_dsa44, dsaKeys.publicKey, dsaKeys.secretKey.slice(0, 32));
 ```
 
 API conventions shared across every algorithm:
@@ -291,6 +303,16 @@ one-shot); `sha3_256/384/512`, `shake128`, `shake256` (raw sponge with
 `xof`/streaming). **Utilities**: `randomBytes`, `wipe`, `equalBytes`,
 `bytesToHex`, `hexToBytes`, and the `algorithms` registry (26 rows: names,
 families, lengths, standards — identical in the Dart twin).
+
+**Key encodings** (exported functions): `mlDsaToCoseKey` / `mlDsaFromCoseKey`
+— RFC 9964 AKP COSE_Key for ML-DSA, canonical CBOR only; `mlKemToSpki` /
+`mlKemFromSpki` and `mlDsaToSpki` / `mlDsaFromSpki` — RFC 9935 / RFC 9881
+SubjectPublicKeyInfo; `mlKemToPkcs8` / `mlKemFromPkcs8` and `mlDsaToPkcs8` /
+`mlDsaFromPkcs8` — OneAsymmetricKey private keys in the RFC's three CHOICE
+forms (`seed` / `expanded` / `both`, seed RECOMMENDED) with the §8.2
+seed↔expandedKey consistency check always enforced; `pemEncode` / `pemDecode`
+(RFC 7468 armor) and `base64Encode` / `base64Decode` (strict RFC 4648,
+rejects non-canonical padding and trailing bits).
 
 ## Failure modes
 

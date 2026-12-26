@@ -98,6 +98,7 @@ the Dart VM.
 | Signature | Falcon-512 / 1024 (+ padded variants) | Falcon round 3 (FN-DSA pending FIPS 206) |
 | Hash | SHA3-256/384/512, SHAKE128/256 | FIPS 202 |
 | Hash | SHA-256 / SHA-384 / SHA-512 / HMAC | FIPS 180-4 / RFC 2104 |
+| Key encoding | ML-DSA COSE_Key (RFC 9964); ML-KEM / ML-DSA SPKI, PKCS#8, PEM (RFC 9935 / RFC 9881 / RFC 7468) | RFC 9052 / 9935 / 9881 |
 
 HQC (selected by NIST in March 2025 as a code-based backup KEM) lands once
 its draft standard and official ACVP vectors are settled — implementing
@@ -111,6 +112,7 @@ byte-for-byte cross-language checks):
 - **v0.2.0**: SLH-DSA (all 12 variants) + SHA-256/SHA-512/HMAC
 - **v0.3.0**: Falcon-512/1024 + padded (round 3)
 - **v0.4.0**: P-256/P-384 curve-growing hybrids (MLKEM768-P256, MLKEM1024-P384)
+- **v0.5.0**: key encodings — ML-DSA COSE_Key (RFC 9964) and ML-KEM / ML-DSA X.509 SPKI + PKCS#8 + PEM (RFC 9935 / RFC 9881), RFC Appendix C example vectors as the oracle
 - **later** *(planned)*: HashML-DSA (FIPS 204 §5.4 pre-hash), externalMu,
   FN-DSA (FIPS 206, when final), HQC
 
@@ -226,6 +228,14 @@ final fMsg = falcon.open(fSealed, fKeys.publicKey); // message
 // Owned SHA-2 hashes + HMAC (FIPS 180-4 / RFC 2104), streaming or one-shot:
 final digest = sha256([utf8.encode('hello')]);
 final mac = hmac(sha256, keyBytes, [part1, part2]);
+
+// Key encodings (RFC 9964 / RFC 9935 / RFC 9881) — byte-exact with the
+// RFC Appendix C examples and the TypeScript twin:
+final dsaKeys = mlDsa44.keygen();
+final spkiPem = pemEncode('PUBLIC KEY', mlDsaToSpki(mlDsa44, dsaKeys.publicKey));
+final pkcs8 = mlDsaToPkcs8(mlDsa44, seed: dsaKeys.secretKey.sublist(0, 32)); // Pkcs8Form.seed (default)
+final back = mlDsaFromPkcs8(mlDsa44, pkcs8); // DecodedPrivateKey{form, seed, expandedKey, publicKey}
+final cose = mlDsaToCoseKey(mlDsa44, dsaKeys.publicKey, dsaKeys.secretKey.sublist(0, 32));
 ```
 
 API conventions shared across every algorithm:
@@ -282,6 +292,16 @@ one-shot); `sha3_256/384/512`, `shake128`, `shake256` (raw sponge).
 **Utilities**: `randomBytes`, `wipe`, `bytesEqual`, `concatBytes`, `xorBytes`,
 `bytesToHex`, `hexToBytes`, and the `algorithms` registry (26 rows: names,
 families, lengths, standards — identical in the TypeScript twin).
+
+**Key encodings** (top-level functions): `mlDsaToCoseKey` / `mlDsaFromCoseKey`
+— RFC 9964 AKP COSE_Key for ML-DSA, canonical CBOR only; `mlKemToSpki` /
+`mlKemFromSpki` and `mlDsaToSpki` / `mlDsaFromSpki` — RFC 9935 / RFC 9881
+SubjectPublicKeyInfo; `mlKemToPkcs8` / `mlKemFromPkcs8` and `mlDsaToPkcs8` /
+`mlDsaFromPkcs8` — OneAsymmetricKey private keys in the RFC's three CHOICE
+forms (`seed` / `expanded` / `both`, seed RECOMMENDED) with the §8.2
+seed↔expandedKey consistency check always enforced; `pemEncode` / `pemDecode`
+(RFC 7468 armor) and `base64EncodePq` / `base64DecodePq` (strict RFC 4648,
+rejects non-canonical padding and trailing bits).
 
 ## Failure modes
 

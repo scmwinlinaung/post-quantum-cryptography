@@ -22,9 +22,11 @@ unless they prefer to remain anonymous.
 ## Scope
 
 In scope: correctness against the published specifications (FIPS 203/204/205,
-Falcon round 3, X-Wing/CG drafts, FIPS 202), API misuse hazards, failure to
-meet the documented behavior (implicit rejection, never-throw properties),
-and supply-chain issues in this repository's workflows.
+Falcon round 3, X-Wing/CG drafts, FIPS 202, and the key encodings RFC 9964 /
+RFC 9935 / RFC 9881 / RFC 7468 / RFC 4648 / RFC 9052), API misuse hazards,
+failure to meet the documented behavior (implicit rejection, never-throw
+properties, canonical-only DER/CBOR decoding), and supply-chain issues in
+this repository's workflows.
 
 Out of scope: timing side channels (see below), the underlying mathematical
 security of the NIST algorithms themselves, and attacks requiring physical

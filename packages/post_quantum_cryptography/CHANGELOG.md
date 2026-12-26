@@ -1,5 +1,31 @@
 # Changelog
 
+## 0.5.0
+
+- **ML-DSA COSE_Key (RFC 9964)** — the AKP (Algorithm Key Pair) key type:
+  `{1: 7 (kty), 3: alg (-48/-49/-50), -1: publicKey, [-2: 32-byte seed]}`.
+  Produces and accepts canonical CBOR only (definite lengths, shortest-form
+  encoding, integer labels; indefinite and non-shortest forms reject
+  fail-closed). Seeds are returned but never expanded at decode time per
+  RFC 9964 §7.3/7.4 (expansion happens at first use).
+- **ML-KEM / ML-DSA X.509 SPKI + PKCS#8 + PEM (RFC 9935 / RFC 9881)** —
+  SubjectPublicKeyInfo for public keys, OneAsymmetricKey for private keys in
+  the three RFC CHOICE forms ([0] seed — the RECOMMENDED form, OCTET STRING
+  expandedKey, SEQUENCE both), and RFC 7468 PEM armor with a strict
+  base64 (RFC 4648) codec. AlgorithmIdentifier parameters MUST be absent;
+  DER lengths are definite and minimal; the §8.2 seed↔expandedKey
+  consistency check is always on for 'both'-form keys (regenerate and
+  compare bytewise, mismatch = malformed) and imported private keys are
+  wiped on check failure. OneAsymmetricKey versions 0 and 1 both accepted.
+- **Oracle**: the RFCs' own Appendix C examples (RFC 9935 C, RFC 9881 C) —
+  private keys in all three PKCS#8 forms, SPKI public keys, and the C.4
+  deliberately inconsistent "bad private keys", all byte-exact vendored via
+  `scripts/fetch-vectors.mjs` into `vectors/x509/`. The example seed
+  (000102...1e1f) additionally re-validates KeyGen_internal against the
+  RFCs' published expansions. Shipped as exact twins in both packages
+  (`src/cose.ts` / `src/x509.ts`, `lib/src/cose.dart` / `lib/src/x509.dart`).
+
+
 ## 0.4.1
 
 - **SHA-384 / HMAC-SHA-384** — the missing NIST SHA-2 width, needed by
