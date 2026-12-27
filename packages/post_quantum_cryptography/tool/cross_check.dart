@@ -49,6 +49,36 @@
 //      compact round-3 KAT key; rnd feeds the hedged-derive path, so both
 //      signatures are deterministic cross-language; okGarbage pins that a
 //      same-length garbage signature folds to false on both platforms)
+//   hkdf-extract  (+ hash, salt, ikm)              -> prk
+//   hkdf-expand   (+ hash, prk, info, len)         -> okm
+//   chacha20-block (+ key, counter, nonce)         -> block
+//   chacha20      (+ key, counter, nonce, data)    -> ct
+//   poly1305      (+ key, msg)                     -> tag
+//   chacha-seal   (+ key, nonce, pt, aad)          -> ct, tag
+//   chacha-open   (+ key, nonce, ct, tag, aad)     -> pt
+//   gcm-seal      (+ key, nonce, pt, aad)          -> ct, tag
+//   gcm-open      (+ key, nonce, ct, tag, aad)     -> pt
+//   aes-ecb       (+ key, block)                   -> out
+//   derive-keypair (+ ikm)                         -> sk, pk (RFC 9180 §7.1.3)
+//   hpke-session  (+ mode, aead, skRm, skEm, skSm?, psk?, pskId?, info,
+//                    msgs: [{pt, aad}], exports: [{ctx, L}], flip?)
+//                 -> enc, msg{i} (ct||tag), open{i} ('ok'/'throws'),
+//                    exp{i} (sender), rexp{i} (receiver).
+//                    `flip` names the message index whose TAG byte 0 is
+//                    corrupted before opening — both platforms must throw
+//                    identically (and advance the sequence identically).
+//   draft-session (+ kemId, kdfId, aead, mode, ikmR, randomness, pkRm?, psk?,
+//                    pskId?, info, msgs, exports, flip)
+//                 -> pk, sk, enc, msg{i}, open{i}, exp{i}, rexp{i}
+//                    (deterministic: vector ikmR -> receiver key, vector
+//                    ikmE -> encapsulation randomness)
+//   box-keypair   (+ seed 32B)                     -> sk, pk
+//   box-seal      (+ seed, randomness 64B, pt, aad) -> enc, ct, tag, open
+//                    (deterministic artifact: draftHpkeSeal with the box
+//                    suite must equal the box's composition and open)
+//   box-pack      (+ seed, randomness 64B, pt, aad) -> blob, unpack
+//   box-fresh-open (+ seed, pt, aad)               -> open (fresh randomness:
+//                    only the plaintext is comparable across platforms)
 //
 // Hash chunks are absorbed one by one to exercise streaming.
 import 'dart:convert';
@@ -210,9 +240,274 @@ Map<String, String> _compute(Map<String, dynamic> c) {
       return _falconOp(falcon512Padded, c);
     case 'falcon-padded-1024-sign':
       return _falconOp(falcon1024Padded, c);
+    case 'hkdf-extract':
+      return {
+        'prk': bytesToHex(
+            hkdfExtract(_sha2Hash(c), _hex(c, 'salt'), _hex(c, 'ikm'))),
+      };
+    case 'hkdf-expand':
+      return {
+        'okm': bytesToHex(hkdfExpand(
+            _sha2Hash(c), _hex(c, 'prk'), _hex(c, 'info'), c['len'] as int)),
+      };
+    case 'chacha20-block':
+      return {
+        'block': bytesToHex(chacha20Block(
+            _hex(c, 'key'), c['counter'] as int, _hex(c, 'nonce'))),
+      };
+    case 'chacha20':
+      return {
+        'ct': bytesToHex(chacha20(_hex(c, 'key'), c['counter'] as int,
+            _hex(c, 'nonce'), _hex(c, 'data'))),
+      };
+    case 'poly1305':
+      return {
+        'tag': bytesToHex(poly1305(_hex(c, 'key'), _hex(c, 'msg'))),
+      };
+    case 'chacha-seal':
+      {
+        final r = chacha20poly1305Seal(
+            _hex(c, 'key'), _hex(c, 'nonce'), _hex(c, 'pt'), _hex(c, 'aad'));
+        return {'ct': bytesToHex(r.ciphertext), 'tag': bytesToHex(r.tag)};
+      }
+    case 'chacha-open':
+      return {
+        'pt': bytesToHex(chacha20poly1305Open(_hex(c, 'key'), _hex(c, 'nonce'),
+            _hex(c, 'ct'), _hex(c, 'tag'), _hex(c, 'aad'))),
+      };
+    case 'gcm-seal':
+      {
+        final r = aesGcmSeal(
+            _hex(c, 'key'), _hex(c, 'nonce'), _hex(c, 'pt'), _hex(c, 'aad'));
+        return {'ct': bytesToHex(r.ciphertext), 'tag': bytesToHex(r.tag)};
+      }
+    case 'gcm-open':
+      return {
+        'pt': bytesToHex(aesGcmOpen(_hex(c, 'key'), _hex(c, 'nonce'),
+            _hex(c, 'ct'), _hex(c, 'tag'), _hex(c, 'aad'))),
+      };
+    case 'aes-ecb':
+      return {
+        'out': bytesToHex(aesEncryptBlock(_hex(c, 'key'), _hex(c, 'block'))),
+      };
+    case 'derive-keypair':
+      {
+        final kp = deriveKeyPair(_hex(c, 'ikm'));
+        return {'sk': bytesToHex(kp.secretKey), 'pk': bytesToHex(kp.publicKey)};
+      }
+    case 'hpke-session':
+      return _hpkeSessionOp(c);
+    case 'draft-session':
+      return _draftSessionOp(c);
+    case 'box-keypair':
+      {
+        final kp = hpkeBoxKeyPair(_hex(c, 'seed'));
+        return {'sk': bytesToHex(kp.secretKey), 'pk': bytesToHex(kp.publicKey)};
+      }
+    case 'box-seal':
+      return _boxDeterministicOp(c, packed: false);
+    case 'box-pack':
+      return _boxDeterministicOp(c, packed: true);
+    case 'box-fresh-open':
+      {
+        final kp = hpkeBoxKeyPair(_hex(c, 'seed'));
+        final sealed = hpkeBoxSeal(kp.publicKey, _hex(c, 'pt'), _hex(c, 'aad'));
+        final opened = hpkeBoxOpen(sealed.enc, kp.secretKey, sealed.ciphertext,
+            sealed.tag, _hex(c, 'aad'));
+        return {'open': bytesToHex(opened)};
+      }
     default:
       throw ArgumentError('unknown algo $algo');
   }
+}
+
+Sha2HashFn _sha2Hash(Map<String, dynamic> c) {
+  final name = c['hash'] as String;
+  if (name == 'sha256') return sha256Hash;
+  if (name == 'sha512') return sha512Hash;
+  throw ArgumentError('unknown hash $name');
+}
+
+/// RFC 9180 session: fixed X25519 DHKEM + HKDF-SHA256 suite, every mode and
+/// AEAD, sequential messages, exporter secrets, and a corrupted-tag open.
+Map<String, String> _hpkeSessionOp(Map<String, dynamic> c) {
+  final mode = c['mode'] as int;
+  final aeadId = c['aead'] as int;
+  final skRm = _hex(c, 'skRm');
+  final skEm = _hex(c, 'skEm');
+  final skSm = c['skSm'] == null ? null : _hex(c, 'skSm');
+  final psk = c['psk'] == null ? null : _hex(c, 'psk');
+  final pskId = c['pskId'] == null ? null : _hex(c, 'pskId');
+  final info = c['info'] == null ? Uint8List(0) : _hex(c, 'info');
+  final flip = c['flip'] as int?;
+
+  final senderParams = HpkeParams(
+    kemId: kemDhX25519,
+    kdfId: kdfHkdfSha256,
+    aeadId: aeadId,
+    mode: mode,
+    info: info,
+    psk: psk,
+    pskId: pskId,
+    skSm: skSm,
+  );
+  final session =
+      newSenderContext(senderParams, X25519.getPublicKey(skRm), skEm, skSm);
+  final out = <String, String>{'enc': bytesToHex(session.enc)};
+
+  final msgs = (c['msgs'] as List).cast<Map<String, dynamic>>();
+  final sealedTags = <Uint8List>[];
+  final sealedCts = <Uint8List>[];
+  for (var i = 0; i < msgs.length; i++) {
+    final sealed = session.context.seal(_hex(msgs[i], 'pt'),
+        msgs[i]['aad'] == null ? Uint8List(0) : _hex(msgs[i], 'aad'));
+    out['msg$i'] =
+        bytesToHex(Uint8List.fromList([...sealed.ciphertext, ...sealed.tag]));
+    sealedCts.add(sealed.ciphertext);
+    sealedTags.add(sealed.tag);
+  }
+
+  final receiverParams = HpkeParams(
+    kemId: kemDhX25519,
+    kdfId: kdfHkdfSha256,
+    aeadId: aeadId,
+    mode: mode,
+    info: info,
+    psk: psk,
+    pskId: pskId,
+    pkSm: skSm == null ? null : X25519.getPublicKey(skSm),
+  );
+  final receiver = newReceiverContext(receiverParams, session.enc, skRm);
+  for (var i = 0; i < msgs.length; i++) {
+    final ct = sealedCts[i];
+    var tag = sealedTags[i];
+    var corrupted = false;
+    if (flip != null && flip == i) {
+      tag = Uint8List.fromList(tag);
+      tag[0] ^= 0x01;
+      corrupted = true;
+    }
+    try {
+      receiver.open(ct, tag,
+          msgs[i]['aad'] == null ? Uint8List(0) : _hex(msgs[i], 'aad'));
+      if (corrupted) {
+        throw StateError('corrupted message opened on the Dart side');
+      }
+      out['open$i'] = 'ok';
+    } on ArgumentError {
+      if (!corrupted) rethrow;
+      out['open$i'] = 'throws';
+    }
+  }
+
+  final exports = (c['exports'] as List).cast<Map<String, dynamic>>();
+  for (var i = 0; i < exports.length; i++) {
+    final ctx = _hex(exports[i], 'ctx');
+    final l = exports[i]['L'] as int;
+    out['exp$i'] = bytesToHex(session.context.exportSecret(ctx, l));
+    out['rexp$i'] = bytesToHex(receiver.exportSecret(ctx, l));
+  }
+  return out;
+}
+
+/// Draft PQ session (draft-ietf-hpke-pq on the revised single-stage
+/// interface). Deterministic path: the vector's ikmR derives the receiver
+/// key and ikmE is the encapsulation randomness; the AEAD messages and
+/// exports must match the TS byte-for-byte, with a corrupted tag throwing.
+Map<String, String> _draftSessionOp(Map<String, dynamic> c) {
+  final params = DraftHpkeParams(
+    kemId: c['kemId'] as int,
+    kdfId: c['kdfId'] as int,
+    aeadId: c['aead'] as int,
+    mode: c['mode'] as int,
+    info: c['info'] == null ? Uint8List(0) : _hex(c, 'info'),
+    psk: c['psk'] == null ? null : _hex(c, 'psk'),
+    pskId: c['pskId'] == null ? null : _hex(c, 'pskId'),
+  );
+  final kp = draftDeriveKeyPair(c['kemId'] as int, _hex(c, 'ikmR'));
+  final pkRm = kp.publicKey;
+  final skRm = kp.secretKey;
+  final out = <String, String>{'pk': bytesToHex(pkRm), 'sk': bytesToHex(skRm)};
+
+  final msgs = (c['msgs'] as List).cast<Map<String, dynamic>>();
+  final exports = (c['exports'] as List).cast<Map<String, dynamic>>();
+  // Deterministic path: randomness is always provided for the draft
+  // sessions, so both twins seal identical encapsulations. Vector cases
+  // seal to the vector pkRm; PSK cases seal to the ikmR-derived key.
+  final sealPk = c['pkRm'] == null ? pkRm : _hex(c, 'pkRm');
+  final senderSession =
+      draftNewSenderContext(params, sealPk, _hex(c, 'randomness'));
+  final receiver = draftNewReceiverContext(params, senderSession.enc, skRm);
+  out['enc'] = bytesToHex(senderSession.enc);
+
+  for (var i = 0; i < msgs.length; i++) {
+    final m = msgs[i];
+    final sealed = senderSession.context.seal(_hex(m, 'pt'), _hex(m, 'aad'));
+    final ctLen = sealed.ciphertext.length + sealed.tag.length;
+    final ctTag = Uint8List(ctLen)
+      ..setRange(0, sealed.ciphertext.length, sealed.ciphertext)
+      ..setRange(sealed.ciphertext.length, ctLen, sealed.tag);
+    out['msg$i'] = bytesToHex(ctTag);
+    var tag = sealed.tag;
+    final corrupted = c['flip'] != null && c['flip'] == i;
+    if (corrupted) {
+      tag = Uint8List.fromList(tag);
+      tag[0] = tag[0] ^ 0x01;
+    }
+    try {
+      final opened = receiver.open(sealed.ciphertext, tag, _hex(m, 'aad'));
+      if (corrupted) {
+        throw StateError('corrupted message opened on the Dart side');
+      }
+      out['open$i'] = bytesToHex(opened);
+    } catch (_) {
+      if (!corrupted) rethrow;
+      out['open$i'] = 'throws';
+    }
+  }
+
+  for (var i = 0; i < exports.length; i++) {
+    final x = exports[i];
+    out['exp$i'] = bytesToHex(
+        senderSession.context.exportSecret(_hex(x, 'ctx'), x['L'] as int));
+    out['rexp$i'] =
+        bytesToHex(receiver.exportSecret(_hex(x, 'ctx'), x['L'] as int));
+  }
+  return out;
+}
+
+/// KEM-DEM box deterministic artifact: draftHpkeSeal with the frozen box
+/// suite + the case's fixed randomness must open through the box API, and
+/// [packed] mode additionally round-trips the packed blob.
+Map<String, String> _boxDeterministicOp(Map<String, dynamic> c,
+    {required bool packed}) {
+  final kp = hpkeBoxKeyPair(_hex(c, 'seed'));
+  final pt = _hex(c, 'pt');
+  final aad = _hex(c, 'aad');
+  final det = draftHpkeSeal(
+    DraftHpkeParams(
+        kemId: hpkeBoxKemId,
+        kdfId: hpkeBoxKdfId,
+        aeadId: hpkeBoxAeadId,
+        info: Uint8List(0)),
+    kp.publicKey,
+    pt,
+    aad,
+    _hex(c, 'randomness'),
+  );
+  if (!packed) {
+    final opened =
+        hpkeBoxOpen(det.enc, kp.secretKey, det.ciphertext, det.tag, aad);
+    return {
+      'enc': bytesToHex(det.enc),
+      'ct': bytesToHex(det.ciphertext),
+      'tag': bytesToHex(det.tag),
+      'open': bytesToHex(opened),
+    };
+  }
+  final blob = hpkeBoxPack(det);
+  final unpacked = hpkeBoxUnpack(blob, kp.secretKey, aad);
+  return {'blob': bytesToHex(blob), 'unpack': bytesToHex(unpacked)};
 }
 
 List<Uint8List> _chunks(Map<String, dynamic> c) =>

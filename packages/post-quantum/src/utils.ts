@@ -137,6 +137,35 @@ export function numberToBytesBE(n: number, length: number): Uint8Array {
   return out;
 }
 
+/** I2OSP (RFC 8017 §4.1): big-endian encoding of a non-negative integer into
+ * exactly `length` bytes. HPKE uses it for suite ids, labels and counters;
+ * range-checked so a too-large value can never silently truncate. */
+export function i2osp(value: number, length: number): Uint8Array {
+  anumber(value, 'i2osp.value');
+  anumber(length, 'i2osp.length');
+  if (value < 0) throw new Error(`i2osp: negative value ${value}`);
+  let max = 1;
+  for (let i = 0; i < length; i++) max *= 256;
+  if (value >= max) {
+    throw new Error(`i2osp: value ${value} does not fit in ${length} byte(s)`);
+  }
+  const out = new Uint8Array(length);
+  let v = value;
+  for (let i = length - 1; i >= 0; i--, v >>>= 8) out[i] = v & 0xff;
+  return out;
+}
+
+/** Bytes of an ASCII string; HPKE's suite ids and labels are ASCII. */
+export function asciiBytes(s: string): Uint8Array {
+  const out = new Uint8Array(s.length);
+  for (let i = 0; i < s.length; i++) {
+    const c = s.charCodeAt(i);
+    if (c > 0x7f) throw new Error(`asciiBytes: non-ASCII char at ${i}`);
+    out[i] = c;
+  }
+  return out;
+}
+
 /** Best-effort wipe of buffers, arrays of buffers, undefined and null. */
 export function cleanBytes(...list: any[]): void {
   for (const item of list) {

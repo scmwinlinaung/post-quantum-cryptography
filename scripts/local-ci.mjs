@@ -53,6 +53,7 @@ const gates = [
   ['cross-check (dart==js)', 'node scripts/cross-check.mjs', { quiet: true }],
   ['gen-golden --check', 'node scripts/gen-golden.mjs --check', { quiet: true }],
   ['registry parity', 'node scripts/check-registry-parity.mjs', { quiet: true }],
+  ['suite parity (HPKE ids)', 'node scripts/check-suite-parity.mjs', { quiet: true }],
   ['fuzz', 'node scripts/fuzz.mjs', { quiet: true }],
 ];
 

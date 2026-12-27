@@ -40,6 +40,13 @@ implementations can be validated against each other.
   produces byte-identical keys, ciphertexts and signatures — the same seeds
   give the same keys on your TypeScript server and in your Flutter app,
   asserted by CI on every push, not by hope.
+- **RFC 9180 HPKE + a post-quantum one-call box.** Full HPKE over X25519
+  DHKEM (all four modes, AES-128/256-GCM + ChaCha20-Poly1305 + Export-Only),
+  the **draft-ietf-hpke-pq** PQ suites (ML-KEM 512/768/1024, the CG hybrids,
+  MLKEM768-X25519, DHKEM P-256/P-384/X25519, SHAKE/TurboSHAKE KDFs), and
+  [`hpkeBoxSeal`](#the-kem-dem-box) — one-call post-quantum
+  authenticated encryption (ML-KEM-768+X25519 → AES-256-GCM) that no other
+  pure-JS package offers.
 - **Deep validation, published.** Official ACVP/CAVP vectors for the FIPS
   schemes. For Falcon, three independent oracle families — the official
   round-3 KATs (200 cases) through an in-repo port of the submission's own
@@ -60,7 +67,7 @@ implementations can be validated against each other.
   keeps its instance and method names, so
   [switching](#migrating-from-noble-post-quantum) is mostly an import-path
   change.
-- **Introspectable registry.** The `algorithms` export lists all 24 rows —
+- **Introspectable registry.** The `algorithms` export lists all 28 rows —
   names, families, key/signature lengths, standards — byte-identical in the
   Dart twin, handy for protocol framing and size budgeting.
 
@@ -100,6 +107,10 @@ and byte-identical outputs to its Dart twin
 | Signature | Falcon-512 / 1024 (+ padded variants) | Falcon round 3 (FN-DSA pending FIPS 206) |
 | Hash | SHA3-256/384/512, SHAKE128/256 (owned FIPS 202 implementation, exported from the root) | FIPS 202 |
 | Hash | SHA-256 / SHA-384 / SHA-512 / HMAC (owned FIPS 180-4 / RFC 2104 implementation) | FIPS 180-4 |
+| HPKE | DHKEM(X25519, HKDF-SHA256) — all 4 modes (base / PSK / auth / auth-PSK), AES-128/256-GCM + ChaCha20-Poly1305 + Export-Only AEAD | RFC 9180 |
+| HPKE (PQ) | draft suites: ML-KEM-512/768/1024, MLKEM768-P256, MLKEM1024-P384, MLKEM768-X25519, DHKEM P-256/P-384/X25519 × HKDF-SHA2 + SHAKE/TurboSHAKE KDFs (base + PSK modes) | draft-ietf-hpke-pq-05 |
+| AEAD box | `hpkeBoxSeal` — one-call PQ authenticated encryption: MLKEM768-X25519 + HKDF-SHA256 + AES-256-GCM | package convention over draft-ietf-hpke-pq-05 |
+| AEAD / KDF primitives | AES-GCM (128/192/256-bit keys), ChaCha20, Poly1305, ChaCha20-Poly1305, HKDF | SP 800-38D / RFC 8439 / RFC 5869 |
 | Key encoding | ML-DSA COSE_Key (RFC 9964); ML-KEM / ML-DSA SPKI, PKCS#8, PEM (RFC 9935 / RFC 9881 / RFC 7468) | RFC 9052 / 9935 / 9881 |
 
 HQC (selected by NIST in March 2025 as a code-based backup KEM) lands once
@@ -115,8 +126,12 @@ byte-for-byte cross-language checks):
 - **v0.3.0**: Falcon-512/1024 + padded (round 3)
 - **v0.4.0**: P-256/P-384 curve-growing hybrids (MLKEM768-P256, MLKEM1024-P384)
 - **v0.5.0**: key encodings — ML-DSA COSE_Key (RFC 9964) and ML-KEM / ML-DSA X.509 SPKI + PKCS#8 + PEM (RFC 9935 / RFC 9881), RFC Appendix C example vectors as the oracle
+- **v0.6.0**: HPKE (RFC 9180), draft-ietf-hpke-pq-05 PQ suites, the
+  KEM-DEM box, and the symmetric primitives they need (HKDF, AES-GCM,
+  ChaCha20, Poly1305, ChaCha20-Poly1305)
 - **later** *(planned)*: HashML-DSA (FIPS 204 §5.4 pre-hash), externalMu,
-  FN-DSA (FIPS 206, when final), HQC
+  FN-DSA (FIPS 206, when final), HQC; the draft HPKE suites track
+  draft-ietf-hpke-pq to RFC status
 
 ## Key & artifact sizes
 
@@ -139,6 +154,39 @@ sizes, so they are listed once.
 | X25519 *(classical, for contrast)* | 32 | 32 | — | 32 |
 | P-256 *(classical ECDH, for contrast + HPKE DHKEM)* | 65 | 32 | — | 32 |
 | P-384 *(classical ECDH, for contrast + HPKE DHKEM)* | 97 | 48 | — | 48 |
+
+**HPKE KEMs** (RFC 9180 + draft-ietf-hpke-pq-05) — `nPk` / `nSk` / `nEnc` /
+`nRandom` in bytes. The draft KEMs take explicit encapsulation randomness
+(`nRandom`) instead of an entropy seed; hybrid secret keys are 32-byte root
+seeds, ML-KEM secret keys are the standard 64-byte seed, DHKEM secret keys
+are the big-endian scalar.
+
+| KEM | id | Public key | Secret key | Encapsulation | Randomness |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| DHKEM(X25519, HKDF-SHA256) *(RFC 9180)* | 0x0020 | 32 | 32 | 32 | 32 |
+| DHKEM(P-256, HKDF-SHA256) *(draft)* | 0x0010 | 65 | 32 | 65 | 32 |
+| DHKEM(P-384, HKDF-SHA512) *(draft)* | 0x0011 | 97 | 48 | 97 | 48 |
+| ML-KEM-512 *(draft)* | 0x0040 | 800 | 64 | 768 | 32 |
+| ML-KEM-768 *(draft)* | 0x0041 | 1,184 | 64 | 1,088 | 32 |
+| ML-KEM-1024 *(draft)* | 0x0042 | 1,568 | 64 | 1,568 | 32 |
+| MLKEM768-P256 *(draft)* | 0x0050 | 1,249 | 32 | 1,153 | 160 |
+| MLKEM1024-P384 *(draft)* | 0x0051 | 1,665 | 32 | 1,665 | 80 |
+| MLKEM768-X25519 *(draft)* | 0x647a | 1,216 | 32 | 1,120 | 64 |
+
+**HPKE AEADs** — key / nonce / tag lengths (`Nk` / `Nn` / `Nt`) in bytes:
+
+| AEAD | id | Key | Nonce | Tag |
+| --- | ---: | ---: | ---: | ---: |
+| AES-128-GCM | 0x0001 | 16 | 12 | 16 |
+| AES-256-GCM | 0x0002 | 32 | 12 | 16 |
+| ChaCha20-Poly1305 | 0x0003 | 32 | 12 | 16 |
+| Export-Only | 0xffff | — | — | — (exporter interface only) |
+
+**The KEM-DEM box** uses the frozen suite MLKEM768-X25519 (0x647a) +
+HKDF-SHA256 (0x0001) + AES-256-GCM (0x0002) in base mode: recipient
+"public key" 1,216 B, secret key a 32-byte root seed, per-message overhead
+1,120 B (`enc`) + 16 B (tag), and the packed blob adds 1 version byte:
+`0x01 ‖ enc ‖ ciphertext ‖ tag`.
 
 **Signatures**
 
@@ -243,6 +291,33 @@ const seed = dsaKeys.secretKey.slice(0, 32);                        // ML-DSA PK
 const pkcs8 = mlDsaToPkcs8(ml_dsa44, { seed }, { form: 'seed' });   // or 'expanded' / 'both'
 const back = mlDsaFromPkcs8(ml_dsa44, pkcs8);                       // { form, seed?, expandedKey?, publicKey? }
 const cose = mlDsaToCoseKey(ml_dsa44, dsaKeys.publicKey, dsaKeys.secretKey.slice(0, 32));
+
+// HPKE (RFC 9180) — one-shot or multi-message with running sequence numbers.
+import { hpkeSeal, hpkeOpen, newSenderContext, deriveKeyPair, asciiBytes, AEAD_AES_256_GCM } from '@winlinaung/post-quantum';
+const bob = deriveKeyPair(randomBytes(32));             // X25519 DHKEM keypair (§7.1.3)
+const sealed = hpkeSeal({ kemId: 32, kdfId: 1, aeadId: AEAD_AES_256_GCM, info: asciiBytes('my app') },
+  bob.publicKey, plaintext, aad);
+const back = hpkeOpen({ kemId: 32, kdfId: 1, aeadId: AEAD_AES_256_GCM, info: asciiBytes('my app') },
+  sealed.enc, bob.secretKey, sealed.ciphertext, sealed.tag, aad);
+// Multi-message: the sender context advances a sequence nonce per seal();
+// the receiver context advances in lockstep per open().
+
+// The KEM-DEM box — one-call post-quantum authenticated encryption
+// (ML-KEM-768+X25519 → HKDF-SHA256 → AES-256-GCM, fresh randomness always).
+import { hpkeBoxKeyPair, hpkeBoxSeal, hpkeBoxOpen, hpkeBoxPack, hpkeBoxUnpack } from '@winlinaung/post-quantum';
+const boxKeys = hpkeBoxKeyPair(seed32);                 // 32-byte root seed
+const { enc, ciphertext, tag } = hpkeBoxSeal(boxKeys.publicKey, plaintext, aad);
+const opened = hpkeBoxOpen(enc, boxKeys.secretKey, ciphertext, tag, aad);
+const blob = hpkeBoxPack({ enc, ciphertext, tag });     // 0x01‖enc‖ct‖tag wire format
+const msg2 = hpkeBoxUnpack(blob, boxKeys.secretKey, aad);
+// Tampering (enc, ciphertext, tag, or aad mismatch) throws `box: …` — the
+// box is for application payloads, so attacker input is an error, not a value.
+
+// draft-ietf-hpke-pq — PQ and hybrid KEMs with SHAKE/TurboSHAKE KDFs.
+import { draftHpkeSeal, draftHpkeOpen, DRAFT_KEM_MLKEM768_P256, DRAFT_KDF_SHAKE128, AEAD_AES_256_GCM } from '@winlinaung/post-quantum';
+const pqSealed = draftHpkeSeal({ kemId: DRAFT_KEM_MLKEM768_P256, kdfId: DRAFT_KDF_SHAKE128, aeadId: AEAD_AES_256_GCM },
+  pqPk, pqPlaintext);                                   // randomness optional, nRandom bytes
+const pqBack = draftHpkeOpen(params, pqSealed.enc, pqSkSeed, pqSealed.ciphertext, pqSealed.tag);
 ```
 
 API conventions shared across every algorithm:
@@ -301,7 +376,7 @@ Signing options (`opts`), identical across all three families:
 **Hashes** (exported functions): `sha256`, `sha512`, `hmac` (streaming or
 one-shot); `sha3_256/384/512`, `shake128`, `shake256` (raw sponge with
 `xof`/streaming). **Utilities**: `randomBytes`, `wipe`, `equalBytes`,
-`bytesToHex`, `hexToBytes`, and the `algorithms` registry (26 rows: names,
+`bytesToHex`, `hexToBytes`, and the `algorithms` registry (28 rows: names,
 families, lengths, standards — identical in the Dart twin).
 
 **Key encodings** (exported functions): `mlDsaToCoseKey` / `mlDsaFromCoseKey`
@@ -313,6 +388,70 @@ forms (`seed` / `expanded` / `both`, seed RECOMMENDED) with the §8.2
 seed↔expandedKey consistency check always enforced; `pemEncode` / `pemDecode`
 (RFC 7468 armor) and `base64Encode` / `base64Decode` (strict RFC 4648,
 rejects non-canonical padding and trailing bits).
+
+### HPKE (RFC 9180)
+
+Suite ids: `KEM_DH_X25519` (0x0020), `KDF_HKDF_SHA256/384/512` (1/2/3),
+`AEAD_AES_128_GCM` (1) / `AEAD_AES_256_GCM` (2) / `AEAD_CHACHA20_POLY1305` (3)
+/ `AEAD_EXPORT_ONLY` (0xffff), `MODE_BASE/PSK/AUTH/AUTH_PSK` (0–3).
+
+| Function | Signature | Notes |
+| --- | --- | --- |
+| `hpkeSeal(params, pkRm, pt, aad?)` | → `{ enc, ciphertext, tag }` | one-shot §5.1.1; fresh ephemeral |
+| `hpkeOpen(params, enc, skRm, ct, tag, aad?, pkSm?)` | → plaintext | throws on tamper |
+| `newSenderContext(params, pkRm, skEm?, skSm?)` | → `{ enc, context }` | multi-message, sequence nonces |
+| `newReceiverContext(params, enc, skRm, pkSm?)` | → context | matching receiver |
+| `deriveKeyPair(ikm)` | → `{ secretKey, publicKey }` | §7.1.3 deterministic X25519 keys |
+| `context.seal(pt, aad?)` / `context.open(ct, tag, aad?)` | | running sequence numbers |
+| `context.export(exporterContext, len)` | → exporter secret | §5.3, all AEADs incl. Export-Only |
+
+`params = { kemId, kdfId, aeadId, mode?, info?, psk?, pskId?, skSm? }` — PSK
+modes require `psk` + `pskId`, auth modes require `skSm`. Unknown ids and
+mode/AEAD combinations throw before any key material is derived.
+
+### draft-ietf-hpke-pq
+
+Suite consts: `DRAFT_KEM_ML_KEM_512/768/1024` (0x0040–42),
+`DRAFT_KEM_MLKEM768_P256` (0x0050), `DRAFT_KEM_MLKEM1024_P384` (0x0051),
+`DRAFT_KEM_MLKEM768_X25519` (0x647a), `DRAFT_KEM_DH_P256/P384/X25519`
+(0x0010/11/20, X448 not implemented); `DRAFT_KDF_HKDF_SHA256/384/512`
+(1–3), `DRAFT_KDF_SHAKE128/256` (0x0010/11), `DRAFT_KDF_TURBOSHAKE128/256`
+(0x0012/13); `DRAFT_MODE_BASE` / `DRAFT_MODE_PSK` (auth modes don't exist in
+the revised draft interface). `DRAFT_SPEC` pins the exact draft revision
+(`draft-ietf-hpke-pq-05`) — outputs are only stable relative to it.
+
+| Function | Signature | Notes |
+| --- | --- | --- |
+| `draftHpkeSeal(params, pkRm, pt, aad?, randomness?)` | → `{ enc, ciphertext, tag }` | one-shot; `randomness` = `nRandom` bytes for determinism |
+| `draftHpkeOpen(params, enc, skRm, ct, tag, aad?)` | → plaintext | `skRm` = serialized key (ML-KEM 64-B seed, hybrids 32-B root seed, DH scalar) |
+| `draftNewSenderContext(params, pkRm, randomness?)` / `draftNewReceiverContext(params, enc, skRm)` | → sessions | multi-message |
+| `draftDeriveKeyPair(kemId, ikm)` | → `{ secretKey, publicKey }` | draft §DeriveKeyPair |
+| `context.exportSecret(exporterContext, len)` | | exporter interface |
+
+### The KEM-DEM box
+
+Frozen suite: `HPKE_BOX_KEM_ID` 0x647a, `HPKE_BOX_KDF_ID` 0x0001,
+`HPKE_BOX_AEAD_ID` 0x0002, `HPKE_BOX_MODE` base, format `HPKE_BOX_ID` 1
+(`0x01‖enc‖ct‖tag`). `HPKE_BOX_SPEC` = `DRAFT_SPEC`.
+
+| Function | Signature | Notes |
+| --- | --- | --- |
+| `hpkeBoxKeyPair(seed)` | 32-B root seed → `{ secretKey, publicKey }` | deterministic |
+| `hpkeBoxSeal(pkRm, pt, aad?)` | → `{ enc, ciphertext, tag }` | **fresh randomness always** — no randomness parameter, so the ephemeral-reuse footgun cannot exist |
+| `hpkeBoxOpen(enc, skRm, ct, tag, aad?)` | → plaintext | throws `box: …` on any tamper |
+| `hpkeBoxPack(sealed)` / `hpkeBoxUnpack(blob, skRm, aad?)` | ↔ `0x01‖enc‖ct‖tag` blob | version byte checked strictly |
+| `hpkeBoxEqual(a, b)` | constant-style comparison | |
+
+### Symmetric primitives
+
+- `hkdfExtract(hash, salt, ikm)` / `hkdfExpand(hash, prk, info, len)` (RFC 5869).
+- `aesGcmSeal(key, nonce, pt, aad?)` / `aesGcmOpen(key, nonce, ct, tag, aad?)`
+  — 16/24/32-byte keys, 96-bit IV, 128-bit tag (SP 800-38D); GHASH is a
+  owned implementation reduced to the FIPS 197-validated AES block core.
+- `chacha20poly1305Seal(key, nonce, pt, aad?)` / `chacha20poly1305Open(...)`
+  (RFC 8439 §2.8); `chacha20(key, counter, nonce, data)` and
+  `chacha20Block(key, counter, nonce)` (§2.3); `poly1305(key, msg)` (§2.5).
+- `aesEncryptBlock(key, block)` — raw forward cipher (FIPS 197), 16/24/32-byte keys.
 
 ## Failure modes
 
@@ -326,6 +465,10 @@ test suites:
 | Tampered ML-KEM ciphertext | **never throws** — returns an implicit-rejection secret (FIPS 203 CCA security) |
 | Invalid curve point in an X-Wing or CG-hybrid ciphertext/public key | throws (a low-order X25519 point or an off-curve SEC 1 point is a malformed encoding, not a decapsulation value) |
 | Tampered ML-DSA / SLH-DSA / Falcon signature | `verify` returns `false` |
+| Tampered HPKE / draft ciphertext, tag, or `enc` (any mode) | `open` throws — RFC 9180 AEAD decryption fails closed, and the box composes the same |
+| Tampered box blob (any byte of `0x01‖enc‖ct‖tag`, wrong aad, wrong key) | throws `box: …` before returning anything |
+| Wrong box blob version byte or truncated blob | throws (framing is caller-checkable, not attacker-decidable) |
+| `hpkeBoxSeal` randomness reuse | impossible by construction — the box takes no randomness parameter, so every seal gets a fresh ephemeral |
 | Wrong-length key, seed, or `extraEntropy` | throws before any cryptography happens |
 | Unknown option key (e.g. a typo like `extreEntropy`) | throws — options can never silently change security behavior |
 | `context` on Falcon | throws — the scheme has no context input; silently accepting one would break interop |
@@ -365,7 +508,7 @@ What's different:
 
 - One root import instead of per-family subpaths (subpaths are planned).
 - `algorithms` — an introspectable registry export with lengths and standards
-  for all 24 rows (handy for protocol framing and size budgeting).
+  for all 28 rows (handy for protocol framing and size budgeting).
 - `lengths.signature` is a documented convention: padded sets = exact
   length; compact sets = the parameter-set maximum (compact signatures are
   variable-length).
@@ -429,6 +572,17 @@ Every algorithm ships only after:
    byte-exact), and their P-256/P-384 core passes **Google Project
    Wycheproof's ECDH suites** (330+771 valid cases reproduced, all invalid
    and edge cases rejected) plus an OpenSSL (`node:crypto`) differential.
+   The HPKE stack passes the **official RFC 9180 Appendix A suites** (A.1–A.7,
+   all 4 modes per suite, setup + per-sequence encryptions + exports,
+   byte-exact), the **official draft-ietf-hpke-pq test vectors** (13 suites
+   from the draft authors' hpkewg/hpke-pq repo, 10 encryptions + 5 exports
+   each; the X448 row is vendored but marked non-replayable), **RFC 5869 §A**
+   HKDF, **RFC 8439** (block function, cipher with a keystream⊕plaintext
+   identity check, Poly1305, and the §2.8.2 AEAD vector), **FIPS 197 C.1–C.3**
+   AES blocks (OpenSSL-verified) with random OpenSSL differentials, and
+   **Wycheproof's AES-GCM and ChaCha20-Poly1305 adversarial suites** (all
+   invalid/edge cases rejected). Suite-id parity (RFC + draft + box constants)
+   is regex-extracted from both codebases and asserted identical by CI.
 2. ≥100 fresh-entropy roundtrip iterations per parameter set.
 3. Adversarial inputs (bit flips, truncation, wrong lengths) never crash and
    pair identically with the Dart twin (same implicit-rejection secret for
@@ -437,7 +591,7 @@ Every algorithm ships only after:
    and Dart, asserted live and via committed golden vectors.
 5. A seeded, reproducible differential fuzz over malformed inputs
    (reproducible seeds, run pre-publish and weekly in CI).
-6. Registry parity: the 26-row algorithm registry is byte-identical across
+6. Registry parity: the 28-row algorithm registry is byte-identical across
    both packages, CI-gated.
 
 The suite runs with randomized (shuffled) test ordering and the publish
@@ -480,11 +634,55 @@ them.
   (their labels and combiner are stable in the draft, but it has not been
   published as an RFC). The components (ML-KEM, P-256/P-384, SHA-3) are all
   standardized; only the combination is draft-stage.
+- **The HPKE PQ suites are draft-stage.** The `draft.*` module implements
+  **draft-ietf-hpke-pq-05** (pinned by the `DRAFT_SPEC` constant). The draft
+  is active HPKE working-group work; its KEM registry ids, KDF interface and
+  combiner labels can still change before RFC publication, and ciphertexts
+  produced against one revision will not decrypt under another. The RFC
+  9180 `hpke.*` module, the symmetric primitives and the underlying KEMs
+  (ML-KEM, P-256/P-384, X25519, SHA-3/SHAKE) are all fully standardized —
+  only the *combination* defined by the draft is. Treat draft-mode traffic
+  as non-interoperable-by-default and re-validate against `DRAFT_SPEC` when
+  the draft moves; the KEM-DEM box pins one draft suite for exactly this
+  reason (both peers must run this package or an implementation of the same
+  revision).
+- **HPKE scope notes.** The RFC 9180 module ships the X25519 DHKEM (the
+  RFC's default and RECOMMENDED KEM); P-256/P-384/X448 DHKEMs and
+  the PQ KEMs live in the draft module, which also implements only base +
+  PSK modes because the revised draft interface has no sender-authenticated
+  modes. HPKE is not constant-time here (see the first bullet) — the
+  X25519/P-256/P-384 scalar paths in particular make no timing promises.
 
 See [SECURITY.md](https://github.com/scmwinlinaung/post-quantum-cryptography/blob/main/SECURITY.md)
 for the full policy.
 
 ## FAQ
+
+**Is the PQ HPKE interoperable with other libraries today?**
+The RFC 9180 module is — it's the standard everyone implements. The draft
+suites replay the official draft-ietf-hpke-pq-05 vectors byte-exactly, but
+they are draft-stage: another implementation of a *different* draft revision
+will not interoperate. `DRAFT_SPEC` tells you which revision you built
+against, and the KEM-DEM box pins one revision explicitly.
+
+**Why doesn't the draft HPKE support auth modes?**
+The revised draft interface (single-stage KEMs with explicit encapsulation
+randomness) defines no `AuthEncap`, so sender authentication doesn't exist
+in it yet — modes 2/3 throw by design. If you need authenticated senders
+with a PQ KEM today, authenticate out-of-band (e.g. sign the transcript
+with ML-DSA) or use the RFC 9180 module with an auth mode.
+
+**Why does `hpkeBoxSeal` take no randomness?**
+Deliberate API design: explicit randomness is how ephemeral-key-reuse bugs
+happen. The box always generates fresh encapsulation randomness internally;
+if you need deterministic artifacts (tests, reproducible builds), drop to
+the draft module's `draftHpkeSeal`, which takes explicit `randomness`.
+
+**Where are the P-521 and X448 HPKE suites?**
+X448 appears in the draft's DHKEM table, but there is no X448 anywhere in
+this package's dependency tree, so that vector row is vendored but marked
+non-replayable. P-521 is not in either HPKE spec's KEM registry — the row
+with id 0x0011 is P-384, and the X448 row is kem_id 33.
 
 **Which Falcon variant should I use?**
 Compact (`falcon512`/`falcon1024`) if you want the smallest average

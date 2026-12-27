@@ -73,12 +73,14 @@ jobs:
       - name: dart pub get
         working-directory: packages/post_quantum_cryptography
         run: dart pub get
-      - name: cross-check hash streams
+      - name: cross-language differential (Dart == JS, incl. HPKE + box)
         run: node scripts/cross-check.mjs
       - name: golden fixtures regenerate byte-exactly
         run: node scripts/gen-golden.mjs --check
       - name: registry parity
         run: node scripts/check-registry-parity.mjs
+      - name: HPKE suite-id parity (RFC + draft + box constants)
+        run: node scripts/check-suite-parity.mjs
 
   flutter-demo:
     name: Flutter demo app

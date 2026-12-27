@@ -29,14 +29,23 @@
 /// before using this in production.
 library;
 
+export 'src/aes.dart';
+export 'src/chacha20.dart';
+export 'src/chacha20poly1305.dart';
 export 'src/cose.dart';
 export 'src/falcon.dart';
+export 'src/gcm.dart';
 export 'src/hashes/keccak.dart' show KeccakSponge, turboShake128, turboShake256;
 export 'src/hashes/sha2.dart';
 export 'src/hashes/sha3.dart';
 export 'src/hashes/shake.dart';
+export 'src/box.dart';
+export 'src/draft.dart';
+export 'src/hkdf.dart';
+export 'src/hpke.dart';
 export 'src/ml_dsa.dart';
 export 'src/ml_kem.dart';
+export 'src/poly1305.dart';
 export 'src/slh_dsa.dart';
 export 'src/registry.dart';
 export 'src/utils.dart';

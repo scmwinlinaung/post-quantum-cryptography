@@ -18,7 +18,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
 const CHECK = process.argv.includes('--check');
-const VERSION = '0.5.1';
+const VERSION = '0.6.0';
 const OUT = join(ROOT, 'vectors', 'cross-language', `golden-v${VERSION}.json`);
 
 execSync('npm run build', { cwd: join(ROOT, 'packages', 'post-quantum'), stdio: 'inherit' });
@@ -26,6 +26,10 @@ const ts = await import(pathToFileURL(join(ROOT, 'packages', 'post-quantum', 'di
 
 const hex = (u8) => Buffer.from(u8).toString('hex');
 const h2b = (s) => Uint8Array.from(Buffer.from(s, 'hex'));
+// Fixed-literal pseudo-randomness: byte i is (i*7 + base) & 0xff. Traceable,
+// reproducible, and obviously not a real entropy source.
+const hexPattern = (n, base) =>
+  Array.from({ length: n }, (_, i) => ((i * 7 + base) & 0xff).toString(16).padStart(2, '0')).join('');
 
 // Fixed seeds: first ACVP keyGen case per set (traceable to committed vectors).
 const acvp = (file, set) => {
@@ -328,6 +332,220 @@ for (const [set, slh] of [
       expandedSk: hex(ts.mlKemFromPkcs8(kem, pkcs8Expanded).expandedKey),
     });
   }
+}
+
+// --- HKDF-SHA256: extract -> expand chain ------------------------------------
+{
+  const salt = h2b('00'.repeat(32));
+  const ikm = h2b('0b'.repeat(22));
+  const prk = ts.hkdfExtract(ts.sha256, salt, ikm);
+  const okm = ts.hkdfExpand(ts.sha256, prk, h2b('f0f1f2f3f4f5f6f7f8f9'), 42);
+  add('hkdf-sha256', 'hkdf-sha256', { salt: hex(salt), ikm: hex(ikm), info: 'f0f1f2f3f4f5f6f7f8f9', len: 42 }, {
+    prk: hex(prk),
+    okm: hex(okm),
+  });
+}
+
+// --- AEAD seals: ChaCha20-Poly1305 + AES-256-GCM ------------------------------
+for (const [kind, seal] of [
+  ['chacha20poly1305', (key, nonce, pt, aad) => ts.chacha20poly1305Seal(key, nonce, pt, aad)],
+  ['aes-256-gcm', (key, nonce, pt, aad) => ts.aesGcmSeal(key, nonce, pt, aad)],
+]) {
+  const key = h2b((kind === 'aes-256-gcm' ? 'ff' : 'ee').repeat(32));
+  const nonce = h2b('0102030405060708090a0b0c');
+  const pt = h2b('d0d1d2d3d4d5d6d7d8d9dadbdcdddedf' + 'e0e1e2e3');
+  const aad = h2b('feedfacedeadbeef');
+  const r = seal(key, nonce, pt, aad);
+  add(`aead-seal-${kind}`, 'aead-seal', { kind, key: hex(key), nonce: hex(nonce), pt: hex(pt), aad: hex(aad) }, {
+    ct: hex(r.ciphertext),
+    tag: hex(r.tag),
+  });
+}
+
+// --- Poly1305 ------------------------------------------------------------------
+{
+  const key = h2b('85d6be7857556d337f4452fe42d506a80103808afb0db2fd4abff6af4149f51b');
+  const msg = new TextEncoder().encode('Cryptographic Forum Research Group');
+  add('poly1305', 'poly1305', { key: hex(key), msg: hex(msg) }, { tag: hex(ts.poly1305(key, msg)) });
+}
+
+// --- DeriveKeyPair: RFC 9180 X25519 + draft PQ representatives -----------------
+for (const b of [0x11, 0x22, 0x33]) {
+  const ikm = h2b(hexPattern(32, b));
+  const kp = ts.deriveKeyPair(ikm);
+  add(`hpke-derive-keypair-${b.toString(16)}`, 'derive-keypair', { ikm: hex(ikm) }, {
+    sk: hex(kp.secretKey),
+    pk: hex(kp.publicKey),
+  });
+}
+for (const [kemId, label] of [
+  [0x0041, 'ml-kem-768'],
+  [0x647a, 'mlkem768-x25519'],
+]) {
+  const ikm = h2b(hexPattern(32, 0x44));
+  const kp = ts.draftDeriveKeyPair(kemId, ikm);
+  add(`draft-derive-keypair-${label}`, 'draft-derive-keypair', { kemId, ikm: hex(ikm) }, {
+    sk: hex(kp.secretKey),
+    pk: hex(kp.publicKey),
+  });
+}
+
+// --- HPKE (RFC 9180) sessions: base / auth(+flip) / psk / export-only ---------
+// Session outputs: enc, msg{i} (ct||tag), open{i} ('ok', or 'throws' for the
+// auth case's flipped last message), exp{i}/rexp{i} from both contexts.
+{
+  const runSession = (name, { mode, aead, skSmHex, pskHex, pskIdHex }) => {
+    const skRm = hexPattern(32, 0x10);
+    const skEm = hexPattern(32, 0x20);
+    const info = hexPattern(10, 0x30);
+    const msgs = aead === 0xffff ? [] : [0, 16, 255].map((ptLen, i) => ({
+      pt: hexPattern(ptLen, 0x40 + i),
+      aad: ptLen === 0 ? '' : hexPattern(5, 0x60 + i),
+    }));
+    const flip = msgs.length > 0 && skSmHex ? msgs.length - 1 : undefined;
+    const inp = {
+      mode,
+      aead,
+      skRm,
+      skEm,
+      info,
+      ...(skSmHex ? { skSm: skSmHex } : {}),
+      ...(pskHex ? { psk: pskHex, pskId: pskIdHex } : {}),
+      msgs,
+      exports: [
+        { ctx: '', L: 32 },
+        { ctx: hexPattern(8, 0x70), L: 64 },
+      ],
+      ...(flip !== undefined ? { flip } : {}),
+    };
+    const senderParams = {
+      kemId: ts.KEM_DH_X25519,
+      kdfId: ts.KDF_HKDF_SHA256,
+      aeadId: aead,
+      mode,
+      info: h2b(info),
+      ...(pskHex ? { psk: h2b(pskHex), pskId: h2b(pskIdHex) } : {}),
+      ...(skSmHex ? { skSm: h2b(skSmHex) } : {}),
+    };
+    const session = ts.newSenderContext(senderParams, ts.x25519.getPublicKey(h2b(skRm)), h2b(skEm));
+    const out = { enc: hex(session.enc) };
+    const sealedMsgs = msgs.map((m) => session.context.seal(h2b(m.pt), h2b(m.aad)));
+    sealedMsgs.forEach((sealed, i) => {
+      out[`msg${i}`] = hex(ts.concatBytes(sealed.ciphertext, sealed.tag));
+    });
+    const receiver = ts.newReceiverContext(
+      { ...senderParams, pkSm: skSmHex ? ts.x25519.getPublicKey(h2b(skSmHex)) : undefined },
+      session.enc, h2b(skRm),
+    );
+    sealedMsgs.forEach((sealed, i) => {
+      let tag = sealed.tag;
+      let corrupted = false;
+      if (flip === i) {
+        tag = tag.slice();
+        tag[0] = tag[0] ^ 0x01;
+        corrupted = true;
+      }
+      try {
+        receiver.open(sealed.ciphertext, tag, h2b(msgs[i].aad));
+        if (corrupted) throw new Error('corrupted message opened on the TS side');
+        out[`open${i}`] = 'ok';
+      } catch (err) {
+        if (!corrupted) throw err;
+        out[`open${i}`] = 'throws';
+      }
+    });
+    inp.exports.forEach((x, i) => {
+      out[`exp${i}`] = hex(session.context.export(h2b(x.ctx), x.L));
+      out[`rexp${i}`] = hex(receiver.export(h2b(x.ctx), x.L));
+    });
+    add(`hpke-session-${name}`, 'hpke-session', inp, out);
+  };
+  runSession('base-a128', { mode: 0, aead: 1 });
+  runSession('auth-a256', { mode: 2, aead: 2, skSmHex: hexPattern(32, 0x80) });
+  runSession('psk-chacha', { mode: 1, aead: 3, pskHex: hexPattern(32, 0x81), pskIdHex: hexPattern(8, 0x82) });
+  runSession('base-export-only', { mode: 0, aead: 0xffff });
+}
+
+// --- Draft PQ sessions: three representative suites ---------------------------
+{
+  const runDraft = (name, { kemId, kdfId, aead, randLen }) => {
+    const ikmR = hexPattern(32, 0x90);
+    const randomness = hexPattern(randLen, 0xa0);
+    const info = hexPattern(12, 0xb0);
+    const msgs = [0, 16, 100].map((ptLen, i) => ({
+      pt: hexPattern(ptLen, 0xc0 + i),
+      aad: ptLen === 0 ? '' : hexPattern(6, 0xd0 + i),
+    }));
+    const inp = {
+      kemId, kdfId, aead, mode: 0,
+      ikmR, randomness, info,
+      msgs,
+      exports: [
+        { ctx: '', L: 32 },
+        { ctx: hexPattern(8, 0xe0), L: 64 },
+      ],
+      flip: msgs.length - 1,
+    };
+    const params = { kemId, kdfId, aeadId: aead, mode: 0, info: h2b(info) };
+    const { publicKey: pkRm, secretKey: skRm } = ts.draftDeriveKeyPair(kemId, h2b(ikmR));
+    const sender = ts.draftNewSenderContext(params, pkRm, h2b(randomness));
+    const receiver = ts.draftNewReceiverContext(params, sender.enc, skRm);
+    const out = { pk: hex(pkRm), sk: hex(skRm), enc: hex(sender.enc) };
+    const sealedMsgs = msgs.map((m) => sender.context.seal(h2b(m.pt), h2b(m.aad)));
+    sealedMsgs.forEach((sealed, i) => {
+      out[`msg${i}`] = hex(ts.concatBytes(sealed.ciphertext, sealed.tag));
+    });
+    sealedMsgs.forEach((sealed, i) => {
+      let tag = sealed.tag;
+      const corrupted = inp.flip === i;
+      if (corrupted) {
+        tag = tag.slice();
+        tag[0] = tag[0] ^ 0x01;
+      }
+      try {
+        const opened = receiver.open(sealed.ciphertext, tag, h2b(msgs[i].aad));
+        if (corrupted) throw new Error('corrupted message opened on the TS side');
+        out[`open${i}`] = hex(opened);
+      } catch (err) {
+        if (!corrupted) throw err;
+        out[`open${i}`] = 'throws';
+      }
+    });
+    inp.exports.forEach((x, i) => {
+      out[`exp${i}`] = hex(sender.context.exportSecret(h2b(x.ctx), x.L));
+      out[`rexp${i}`] = hex(receiver.exportSecret(h2b(x.ctx), x.L));
+    });
+    add(`draft-session-${name}`, 'draft-session', inp, out);
+  };
+  runDraft('mlkem768-hkdf-a128', { kemId: 0x0041, kdfId: 0x0001, aead: 1, randLen: 32 });
+  runDraft('mlkem768-p256-shake128-a256', { kemId: 0x0050, kdfId: 0x0010, aead: 2, randLen: 160 });
+  runDraft('mlkem768-x25519-hkdf-chacha', { kemId: 0x647a, kdfId: 0x0001, aead: 3, randLen: 64 });
+}
+
+// --- KEM-DEM box: deterministic artifact + packed blob -------------------------
+{
+  const seed = hexPattern(32, 0xf0);
+  const randomness = hexPattern(64, 0xf1); // ML-KEM coins (32) || X25519 seed (32)
+  const pt = hexPattern(21, 0xf2);
+  const aad = hexPattern(6, 0xf3);
+  const { publicKey: pkRm, secretKey: skRm } = ts.hpkeBoxKeyPair(h2b(seed));
+  const det = ts.draftHpkeSeal(
+    { kemId: ts.HPKE_BOX_KEM_ID, kdfId: ts.HPKE_BOX_KDF_ID, aeadId: ts.HPKE_BOX_AEAD_ID, mode: ts.HPKE_BOX_MODE, info: new Uint8Array(0) },
+    pkRm, h2b(pt), h2b(aad), h2b(randomness),
+  );
+  add('box-seal', 'box-seal', { seed, randomness, pt, aad }, {
+    sk: hex(skRm),
+    pk: hex(pkRm),
+    enc: hex(det.enc),
+    ct: hex(det.ciphertext),
+    tag: hex(det.tag),
+    open: hex(ts.hpkeBoxOpen(det.enc, skRm, det.ciphertext, det.tag, h2b(aad))),
+  });
+  const blob = ts.hpkeBoxPack(det);
+  add('box-pack', 'box-pack', { seed, randomness, pt, aad }, {
+    blob: hex(blob),
+    unpack: hex(ts.hpkeBoxUnpack(blob, skRm, h2b(aad))),
+  });
 }
 
 const doc = {

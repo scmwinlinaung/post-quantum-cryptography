@@ -70,6 +70,42 @@ void assertLen(List<int> bytes, int expected, String name) {
   }
 }
 
+/// I2OSP (RFC 8017 §4.1): big-endian encoding of a non-negative integer into
+/// exactly [length] bytes. HPKE uses it for suite ids, labels and counters;
+/// range-checked so a too-large value can never silently truncate.
+Uint8List i2osp(int value, int length) {
+  if (value < 0) {
+    throw ArgumentError('i2osp: negative value $value');
+  }
+  var max = 1;
+  for (int i = 0; i < length; i++) {
+    max *= 256;
+  }
+  if (value >= max) {
+    throw ArgumentError('i2osp: value $value does not fit in $length byte(s)');
+  }
+  final out = Uint8List(length);
+  var v = value;
+  for (int i = length - 1; i >= 0; i--, v >>= 8) {
+    out[i] = v & 0xff;
+  }
+  return out;
+}
+
+/// ASCII encoding of a string (HPKE labels and suite ids). Throws on any
+/// code point above 0x7f — mirrors the TS twin's asciiToBytes.
+Uint8List asciiBytes(String ascii) {
+  final out = Uint8List(ascii.length);
+  for (int i = 0; i < ascii.length; i++) {
+    final c = ascii.codeUnitAt(i);
+    if (c > 127) {
+      throw ArgumentError('asciiBytes: non-ASCII character');
+    }
+    out[i] = c;
+  }
+  return out;
+}
+
 /// FIPS 204 §5.3 / FIPS 205 §9.2 message formatting:
 /// `0x00 || len(ctx) || ctx || msg`, with the 255-byte context cap. Shared by
 /// ML-DSA and SLH-DSA (was one identical private copy in each).

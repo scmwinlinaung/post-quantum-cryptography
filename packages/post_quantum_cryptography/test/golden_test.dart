@@ -1,6 +1,6 @@
 // Cross-language golden pins (mirrors packages/post-quantum/test/
 // golden.test.ts): both twins assert byte equality against the SAME committed
-// fixture (vectors/cross-language/golden-v0.3.0.json), so they stay pinned
+// fixture (vectors/cross-language/golden-v0.6.0.json), so they stay pinned
 // together even if a toolchain breaks. The canary proves the comparison
 // detects a corrupted value (the harness can fail).
 
@@ -13,7 +13,7 @@ import 'package:test/test.dart';
 
 import 'drbg.dart';
 
-final goldenFile = File('../../vectors/cross-language/golden-v0.5.1.json');
+final goldenFile = File('../../vectors/cross-language/golden-v0.6.0.json');
 final goldenExists = goldenFile.existsSync();
 
 final kems = {
@@ -256,9 +256,211 @@ Map<String, String> computeCase(Map<String, dynamic> c) {
         'hmacSha256': bytesToHex(hmac(sha256Hash, key, [msg])),
         'hmacSha512': bytesToHex(hmac(sha512Hash, key, [msg])),
       };
+    case 'hkdf-sha256':
+      final salt = hexToBytes(input['salt'] as String);
+      final ikm = hexToBytes(input['ikm'] as String);
+      final prk = hkdfExtract(sha256Hash, salt, ikm);
+      final okm = hkdfExpand(sha256Hash, prk,
+          hexToBytes(input['info'] as String), input['len'] as int);
+      return {'prk': bytesToHex(prk), 'okm': bytesToHex(okm)};
+    case 'aead-seal':
+      final sealKey = hexToBytes(input['key'] as String);
+      final sealNonce = hexToBytes(input['nonce'] as String);
+      final sealPt = hexToBytes(input['pt'] as String);
+      final sealAad = hexToBytes(input['aad'] as String);
+      final r = input['kind'] == 'aes-256-gcm'
+          ? aesGcmSeal(sealKey, sealNonce, sealPt, sealAad)
+          : chacha20poly1305Seal(sealKey, sealNonce, sealPt, sealAad);
+      return {'ct': bytesToHex(r.ciphertext), 'tag': bytesToHex(r.tag)};
+    case 'poly1305':
+      return {
+        'tag': bytesToHex(poly1305(hexToBytes(input['key'] as String),
+            hexToBytes(input['msg'] as String))),
+      };
+    case 'derive-keypair':
+      final kp = deriveKeyPair(hexToBytes(input['ikm'] as String));
+      return {'sk': bytesToHex(kp.secretKey), 'pk': bytesToHex(kp.publicKey)};
+    case 'draft-derive-keypair':
+      final dkp = draftDeriveKeyPair(
+          input['kemId'] as int, hexToBytes(input['ikm'] as String));
+      return {'sk': bytesToHex(dkp.secretKey), 'pk': bytesToHex(dkp.publicKey)};
+    case 'hpke-session':
+      return _computeHpkeSession(input);
+    case 'draft-session':
+      return _computeDraftSession(input);
+    case 'box-seal':
+    case 'box-pack':
+      return _computeBoxCase(c['algo'] as String, input);
     default:
       throw StateError('unknown algo ${c['algo']}');
   }
+}
+
+/// RFC 9180 session recompute: enc, ct||tag per message, per-message opens
+/// ('ok'/'throws' when the case's flip index fires), exports from both sides.
+Map<String, String> _computeHpkeSession(Map<String, dynamic> input) {
+  final senderParams = HpkeParams(
+    kemId: kemDhX25519,
+    kdfId: kdfHkdfSha256,
+    aeadId: input['aead'] as int,
+    mode: input['mode'] as int,
+    info: hexToBytes(input['info'] as String),
+    psk: input['psk'] == null ? null : hexToBytes(input['psk'] as String),
+    pskId: input['pskId'] == null ? null : hexToBytes(input['pskId'] as String),
+    skSm: input['skSm'] == null ? null : hexToBytes(input['skSm'] as String),
+  );
+  final session = newSenderContext(
+      senderParams,
+      X25519.getPublicKey(hexToBytes(input['skRm'] as String)),
+      hexToBytes(input['skEm'] as String));
+  final out = <String, String>{'enc': bytesToHex(session.enc)};
+  final msgs = (input['msgs'] as List).cast<Map<String, dynamic>>();
+  final sealedMsgs = msgs
+      .map((m) => session.context
+          .seal(hexToBytes(m['pt'] as String), hexToBytes(m['aad'] as String)))
+      .toList();
+  for (var i = 0; i < sealedMsgs.length; i++) {
+    final sealed = sealedMsgs[i];
+    final ctLen = sealed.ciphertext.length;
+    final combined = Uint8List(ctLen + sealed.tag.length)
+      ..setRange(0, ctLen, sealed.ciphertext)
+      ..setRange(ctLen, ctLen + sealed.tag.length, sealed.tag);
+    out['msg$i'] = bytesToHex(combined);
+  }
+  final receiver = newReceiverContext(
+      senderParams,
+      session.enc,
+      hexToBytes(input['skRm'] as String),
+      input['skSm'] == null
+          ? null
+          : X25519.getPublicKey(hexToBytes(input['skSm'] as String)));
+  for (var i = 0; i < sealedMsgs.length; i++) {
+    final sealed = sealedMsgs[i];
+    var tag = sealed.tag;
+    var corrupted = false;
+    final flip = input['flip'] as int?;
+    if (flip != null && flip == i) {
+      tag = Uint8List.fromList(tag);
+      tag[0] = tag[0] ^ 0x01;
+      corrupted = true;
+    }
+    try {
+      receiver.open(
+          sealed.ciphertext, tag, hexToBytes(msgs[i]['aad'] as String));
+      if (corrupted) {
+        throw StateError('corrupted message opened on the Dart side');
+      }
+      out['open$i'] = 'ok';
+    } on ArgumentError {
+      if (!corrupted) rethrow;
+      out['open$i'] = 'throws';
+    }
+  }
+  final exports = (input['exports'] as List).cast<Map<String, dynamic>>();
+  for (var i = 0; i < exports.length; i++) {
+    final ctx = hexToBytes(exports[i]['ctx'] as String);
+    final l = exports[i]['L'] as int;
+    out['exp$i'] = bytesToHex(session.context.exportSecret(ctx, l));
+    out['rexp$i'] = bytesToHex(receiver.exportSecret(ctx, l));
+  }
+  return out;
+}
+
+/// Draft PQ session recompute (deterministic: randomness travels in the case).
+Map<String, String> _computeDraftSession(Map<String, dynamic> input) {
+  final params = DraftHpkeParams(
+    kemId: input['kemId'] as int,
+    kdfId: input['kdfId'] as int,
+    aeadId: input['aead'] as int,
+    mode: input['mode'] as int,
+    info: hexToBytes(input['info'] as String),
+  );
+  final dkp = draftDeriveKeyPair(
+      input['kemId'] as int, hexToBytes(input['ikmR'] as String));
+  final sender = draftNewSenderContext(
+      params, dkp.publicKey, hexToBytes(input['randomness'] as String));
+  final receiver = draftNewReceiverContext(params, sender.enc, dkp.secretKey);
+  final out = <String, String>{
+    'pk': bytesToHex(dkp.publicKey),
+    'sk': bytesToHex(dkp.secretKey),
+    'enc': bytesToHex(sender.enc),
+  };
+  final msgs = (input['msgs'] as List).cast<Map<String, dynamic>>();
+  final sealedMsgs = msgs
+      .map((m) => sender.context
+          .seal(hexToBytes(m['pt'] as String), hexToBytes(m['aad'] as String)))
+      .toList();
+  for (var i = 0; i < sealedMsgs.length; i++) {
+    final sealed = sealedMsgs[i];
+    final ctLen = sealed.ciphertext.length;
+    final combined = Uint8List(ctLen + sealed.tag.length)
+      ..setRange(0, ctLen, sealed.ciphertext)
+      ..setRange(ctLen, ctLen + sealed.tag.length, sealed.tag);
+    out['msg$i'] = bytesToHex(combined);
+  }
+  for (var i = 0; i < sealedMsgs.length; i++) {
+    final sealed = sealedMsgs[i];
+    var tag = sealed.tag;
+    final corrupted = input['flip'] == i;
+    if (corrupted) {
+      tag = Uint8List.fromList(tag);
+      tag[0] = tag[0] ^ 0x01;
+    }
+    try {
+      final opened = receiver.open(
+          sealed.ciphertext, tag, hexToBytes(msgs[i]['aad'] as String));
+      if (corrupted) {
+        throw StateError('corrupted message opened on the Dart side');
+      }
+      out['open$i'] = bytesToHex(opened);
+    } catch (_) {
+      if (!corrupted) rethrow;
+      out['open$i'] = 'throws';
+    }
+  }
+  final exports = (input['exports'] as List).cast<Map<String, dynamic>>();
+  for (var i = 0; i < exports.length; i++) {
+    final ctx = hexToBytes(exports[i]['ctx'] as String);
+    final l = exports[i]['L'] as int;
+    out['exp$i'] = bytesToHex(sender.context.exportSecret(ctx, l));
+    out['rexp$i'] = bytesToHex(receiver.exportSecret(ctx, l));
+  }
+  return out;
+}
+
+/// KEM-DEM box recompute: the deterministic draft artifact and its opens.
+Map<String, String> _computeBoxCase(String algo, Map<String, dynamic> input) {
+  final kp = hpkeBoxKeyPair(hexToBytes(input['seed'] as String));
+  final sender = draftNewSenderContext(
+    DraftHpkeParams(
+        kemId: hpkeBoxKemId,
+        kdfId: hpkeBoxKdfId,
+        aeadId: hpkeBoxAeadId,
+        info: Uint8List(0)),
+    kp.publicKey,
+    hexToBytes(input['randomness'] as String),
+  );
+  final sealed = sender.context.seal(
+      hexToBytes(input['pt'] as String), hexToBytes(input['aad'] as String));
+  if (algo == 'box-seal') {
+    final opened = hpkeBoxOpen(sender.enc, kp.secretKey, sealed.ciphertext,
+        sealed.tag, hexToBytes(input['aad'] as String));
+    return {
+      'sk': bytesToHex(kp.secretKey),
+      'pk': bytesToHex(kp.publicKey),
+      'enc': bytesToHex(sender.enc),
+      'ct': bytesToHex(sealed.ciphertext),
+      'tag': bytesToHex(sealed.tag),
+      'open': bytesToHex(opened),
+    };
+  }
+  final blob = hpkeBoxPack(
+      (enc: sender.enc, ciphertext: sealed.ciphertext, tag: sealed.tag));
+  return {
+    'blob': bytesToHex(blob),
+    'unpack': bytesToHex(
+        hpkeBoxUnpack(blob, kp.secretKey, hexToBytes(input['aad'] as String))),
+  };
 }
 
 void main() {
@@ -269,7 +471,7 @@ void main() {
         expect(
           goldenExists,
           isTrue,
-          reason: 'commit vectors/cross-language/golden-v0.5.1.json '
+          reason: 'commit vectors/cross-language/golden-v0.6.0.json '
               '(scripts/gen-golden.mjs)',
         );
       });

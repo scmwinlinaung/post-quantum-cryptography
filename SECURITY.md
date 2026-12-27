@@ -22,11 +22,14 @@ unless they prefer to remain anonymous.
 ## Scope
 
 In scope: correctness against the published specifications (FIPS 203/204/205,
-Falcon round 3, X-Wing/CG drafts, FIPS 202, and the key encodings RFC 9964 /
+Falcon round 3, X-Wing/CG drafts, FIPS 202, RFC 9180 (HPKE),
+draft-ietf-hpke-pq-05, RFC 5869 (HKDF), RFC 8439 (ChaCha20-Poly1305),
+SP 800-38D / FIPS 197 (AES-GCM / AES), and the key encodings RFC 9964 /
 RFC 9935 / RFC 9881 / RFC 7468 / RFC 4648 / RFC 9052), API misuse hazards,
 failure to meet the documented behavior (implicit rejection, never-throw
-properties, canonical-only DER/CBOR decoding), and supply-chain issues in
-this repository's workflows.
+properties, canonical-only DER/CBOR decoding, HPKE failure to throw on
+tampered AEAD input), and supply-chain issues in this repository's
+workflows.
 
 Out of scope: timing side channels (see below), the underlying mathematical
 security of the NIST algorithms themselves, and attacks requiring physical
@@ -65,6 +68,25 @@ deterministic security rather than catastrophic failure.
 cryptography. The hybrid KEMs (X-Wing, curve-growing) combine ML-KEM with
 X25519/P-256/P-384 so that security holds if either component holds. For
 anything with a long migration horizon, prefer hybrids.
+
+**Draft-stage HPKE suites.** The `draft.*` module implements
+**draft-ietf-hpke-pq-05**, an active Internet-Draft. Its wire formats,
+suite ids and KDF interface can still change before RFC publication, and
+artifacts produced against one revision will not decrypt under another —
+both peers must implement the same revision (the KEM-DEM box pins one for
+this reason, with `DRAFT_SPEC`/`draftSpec` identifying it). The RFC 9180
+module, the symmetric primitives and the underlying KEMs are fully
+standardized; only the *combination* the draft defines is not. Do not treat
+draft-mode ciphertexts as interoperable or as settled security commitments.
+
+**HPKE misuse notes.** HPKE authenticates only what you feed it: the `aad`
+and `info` parameters are integrity-protected but not authenticated out of
+band — a sender that accepts `aad` it did not choose has no sender
+authentication unless an auth mode (RFC 9180 module) is used. The KEM-DEM
+box deliberately exposes no randomness parameter: never feed deterministic
+seeds as message randomness; if you need reproducible ciphertexts, use the
+draft module's explicit-randomness API and understand that its
+deterministic artifacts are for testing, not production traffic.
 
 ## What the tests guarantee
 

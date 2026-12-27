@@ -45,6 +45,12 @@ const garbage = (n) => {
   return out;
 };
 const hex = (u8) => Buffer.from(u8).toString('hex');
+const flipOneByte = (u8) => {
+  if (u8.length === 0) throw new Error('flipOneByte: empty input (typed arrays silently drop out-of-bounds writes — the flip would be a no-op)');
+  const out = u8.slice();
+  out[Math.floor(rand() * out.length)] ^= 1 << Math.floor(rand() * 8);
+  return out;
+};
 
 execSync('npm run build', { cwd: join(ROOT, 'packages', 'post-quantum'), stdio: 'pipe' });
 const ts = await import(pathToFileURL(join(ROOT, 'packages', 'post-quantum', 'dist', 'index.js')).href);
@@ -209,7 +215,275 @@ for (let i = 0; i < N; i++) {
   }
 }
 
-// --- SLH-DSA invariants (single pass: f-variant signing is seconds-slow) -----
+// --- HPKE-stack invariants: HKDF / ChaCha20 / Poly1305 / AEADs / AES / -------
+// --- RFC 9180 sessions / draft PQ sessions / KEM-DEM box ----------------------
+for (let i = 0; i < N; i++) {
+  // HKDF: arbitrary garbage lengths produce exact-length output; the
+  // 255 * HashLen expand bound and negativity are enforced, not wrapped.
+  const salt = garbage(Math.floor(rand() * 64));
+  const ikm = garbage(1 + Math.floor(rand() * 96));
+  expectBytes('hkdf-extract', () => ts.hkdfExtract(ts.sha256, salt, ikm), 32);
+  const prk = ts.hkdfExtract(ts.sha256, salt, ikm);
+  const okmLen = 1 + Math.floor(rand() * 300);
+  expectBytes(`hkdf-expand ${okmLen}`, () => ts.hkdfExpand(ts.sha256, prk, garbage(Math.floor(rand() * 40)), okmLen), okmLen);
+  expectThrow('hkdf-expand over 255*HashLen', () => ts.hkdfExpand(ts.sha256, prk, new Uint8Array(0), 255 * 32 + 1));
+  expectThrow('hkdf-expand negative', () => ts.hkdfExpand(ts.sha256, prk, new Uint8Array(0), -1));
+
+  // ChaCha20: strict key/nonce lengths, 32-bit counter domain.
+  const MASK32 = 0xffffffff;
+  expectBytes('chacha20-block', () => ts.chacha20Block(garbage(32), Math.floor(rand() * (MASK32 + 1)), garbage(12)), 64);
+  expectThrow('chacha20-block key short', () => ts.chacha20Block(garbage(31), 0, garbage(12)));
+  expectThrow('chacha20-block key long', () => ts.chacha20Block(garbage(33), 0, garbage(12)));
+  expectThrow('chacha20-block nonce short', () => ts.chacha20Block(garbage(32), 0, garbage(11)));
+  expectThrow('chacha20-block counter over 32-bit', () => ts.chacha20Block(garbage(32), MASK32 + 1, garbage(12)));
+  const data = garbage(Math.floor(rand() * 300));
+  expectBytes('chacha20', () => ts.chacha20(garbage(32), Math.floor(rand() * (MASK32 + 1)), garbage(12), data), data.length);
+  expectThrow('chacha20 key short', () => ts.chacha20(garbage(31), 0, garbage(12), data));
+
+  // Poly1305: exact 16-byte tag, strict key length.
+  expectBytes('poly1305', () => ts.poly1305(garbage(32), garbage(Math.floor(rand() * 300))), 16);
+  expectThrow('poly1305 key short', () => ts.poly1305(garbage(31), data));
+
+  // ChaCha20-Poly1305: roundtrip, and every single-bit corruption class
+  // (tag, ciphertext, AAD) must be rejected — never decrypt.
+  {
+    const key = garbage(32);
+    const nonce = garbage(12);
+    const pt = garbage(Math.floor(rand() * 200));
+    const aad = garbage(Math.floor(rand() * 32));
+    const sealed = ts.chacha20poly1305Seal(key, nonce, pt, aad);
+    checks++;
+    if (sealed.ciphertext.length !== pt.length || sealed.tag.length !== 16) {
+      fail(`chacha seal shape: ct ${sealed.ciphertext.length} tag ${sealed.tag.length}`);
+    }
+    expectBytes('chacha open roundtrip', () => ts.chacha20poly1305Open(key, nonce, sealed.ciphertext, sealed.tag, aad), pt.length);
+    expectThrow('chacha open corrupted tag', () => ts.chacha20poly1305Open(key, nonce, sealed.ciphertext, flipOneByte(sealed.tag), aad));
+    if (pt.length > 0) {
+      expectThrow(`chacha open corrupted ct (pt ${pt.length})`, () => ts.chacha20poly1305Open(key, nonce, flipOneByte(sealed.ciphertext), sealed.tag, aad));
+    }
+    const badAad = aad.length > 0 ? flipOneByte(aad) : Uint8Array.of(0);
+    expectThrow('chacha open wrong aad', () => ts.chacha20poly1305Open(key, nonce, sealed.ciphertext, sealed.tag, badAad));
+    expectThrow('chacha open short tag', () => ts.chacha20poly1305Open(key, nonce, sealed.ciphertext, sealed.tag.subarray(0, 15), aad));
+  }
+
+  // AES-GCM: every legal key size, strict nonce/tag, same corruption classes.
+  {
+    const keyLen = [16, 24, 32][Math.floor(rand() * 3)];
+    const key = garbage(keyLen);
+    const nonce = garbage(12);
+    const pt = garbage(Math.floor(rand() * 200));
+    const aad = garbage(Math.floor(rand() * 32));
+    const sealed = ts.aesGcmSeal(key, nonce, pt, aad);
+    checks++;
+    if (sealed.ciphertext.length !== pt.length || sealed.tag.length !== 16) {
+      fail(`gcm seal shape: ct ${sealed.ciphertext.length} tag ${sealed.tag.length}`);
+    }
+    expectBytes('gcm open roundtrip', () => ts.aesGcmOpen(key, nonce, sealed.ciphertext, sealed.tag, aad), pt.length);
+    expectThrow('gcm open corrupted tag', () => ts.aesGcmOpen(key, nonce, sealed.ciphertext, flipOneByte(sealed.tag), aad));
+    expectThrow('gcm open short tag', () => ts.aesGcmOpen(key, nonce, sealed.ciphertext, sealed.tag.subarray(0, 15), aad));
+    if (pt.length > 0) {
+      expectThrow('gcm open corrupted ct', () => ts.aesGcmOpen(key, nonce, flipOneByte(sealed.ciphertext), sealed.tag, aad));
+    }
+    expectThrow('gcm key short', () => ts.aesGcmSeal(garbage(keyLen - 1), nonce, pt, aad));
+    expectThrow('gcm key long', () => ts.aesGcmSeal(garbage(keyLen + 1), nonce, pt, aad));
+    expectThrow('gcm nonce short', () => ts.aesGcmSeal(key, garbage(11), pt, aad));
+    expectThrow('gcm nonce long', () => ts.aesGcmSeal(key, garbage(13), pt, aad));
+  }
+
+  // AES forward cipher: exact block in/out, strict key/block lengths.
+  {
+    const keyLen = [16, 24, 32][Math.floor(rand() * 3)];
+    expectBytes('aes-ecb', () => ts.aesEncryptBlock(garbage(keyLen), garbage(16)), 16);
+    expectThrow('aes key short', () => ts.aesEncryptBlock(garbage(keyLen - 1), garbage(16)));
+    expectThrow('aes block short', () => ts.aesEncryptBlock(garbage(keyLen), garbage(15)));
+  }
+
+  // RFC 9180 DeriveKeyPair: any garbage ikm yields 32-byte keys whose public
+  // key is the twin's X25519 public key of that secret — composition invariant.
+  {
+    const kp = ts.deriveKeyPair(garbage(1 + Math.floor(rand() * 64)));
+    checks++;
+    if (kp.secretKey.length !== 32 || kp.publicKey.length !== 32) {
+      fail(`deriveKeyPair lengths: sk ${kp.secretKey.length} pk ${kp.publicKey.length}`);
+    }
+    checks++;
+    if (hex(kp.publicKey) !== hex(ts.x25519.getPublicKey(kp.secretKey))) {
+      fail('deriveKeyPair: publicKey is not X25519(secretKey)');
+    }
+  }
+
+  // Draft PQ entrypoints: garbage into draft seal/open/derive with the
+  // correct wire shapes — wrong lengths must throw; garbage ciphertexts must
+  // fail open (AEAD auth) or throw (invalid ML-KEM ct half), never crash.
+  // (Single pass per iteration over a rotating KEM subset keeps ML-KEM
+  // decapsulations bounded.)
+  {
+    const KEM_SHAPES = [
+      [0x0040, 800, 768, 64, 32],
+      [0x0041, 1184, 1088, 64, 32],
+      [0x0042, 1568, 1568, 64, 32],
+      [0x0050, 1249, 1153, 32, 160],
+      [0x0051, 1665, 1665, 32, 80],
+      [0x647a, 1216, 1120, 32, 64],
+      [0x0010, 65, 65, 32, 32],
+      [0x0011, 97, 97, 48, 48],
+      [0x0020, 32, 32, 32, 32],
+    ];
+    const [kemId, pkLen, ctLen, skLen, randLen] = KEM_SHAPES[i % KEM_SHAPES.length];
+    const kp = ts.draftDeriveKeyPair(kemId, garbage(64));
+    checks++;
+    if (kp.publicKey.length !== pkLen || kp.secretKey.length !== skLen) {
+      fail(`draft kem ${kemId}: derived lengths ${kp.publicKey.length}/${kp.secretKey.length}`);
+    }
+    const draftParams = { kemId, kdfId: 0x0001, aeadId: 1 };
+    const sealed = ts.draftHpkeSeal(draftParams, kp.publicKey, garbage(16));
+    checks++;
+    if (sealed.enc.length !== ctLen) fail(`draft kem ${kemId}: enc length ${sealed.enc.length}`);
+    const opened = ts.draftHpkeOpen(draftParams, sealed.enc, kp.secretKey, sealed.ciphertext, sealed.tag);
+    checks++;
+    if (opened.length !== 16) fail(`draft kem ${kemId}: roundtrip open length`);
+    expectThrow(`draft ${kemId} pk short`, () => ts.draftHpkeSeal(draftParams, kp.publicKey.subarray(1), garbage(8)));
+    expectThrow(`draft ${kemId} randomness short`, () => ts.draftHpkeSeal(draftParams, kp.publicKey, garbage(8), new Uint8Array(0), garbage(randLen - 1)));
+    expectThrow(`draft ${kemId} enc short`, () => ts.draftHpkeOpen(draftParams, sealed.enc.subarray(1), kp.secretKey, garbage(8), garbage(16)));
+    expectThrow(`draft ${kemId} sk short`, () => ts.draftHpkeOpen(draftParams, sealed.enc, kp.secretKey.subarray(1), garbage(8), garbage(16)));
+    expectThrow(`draft ${kemId} mode auth throws`, () => ts.draftHpkeSeal({ ...draftParams, mode: 2 }, kp.publicKey, garbage(8)));
+    expectThrow(`draft ${kemId} mode authpsk throws`, () => ts.draftHpkeSeal({ ...draftParams, mode: 3 }, kp.publicKey, garbage(8)));
+    expectThrow(`draft ${kemId} unsupported kdf`, () => ts.draftHpkeSeal({ ...draftParams, kdfId: 0x9999 }, kp.publicKey, garbage(8)));
+    expectThrow(`draft ${kemId} unsupported aead`, () => ts.draftHpkeSeal({ ...draftParams, aeadId: 0x9999 }, kp.publicKey, garbage(8)));
+    checks++;
+    try {
+      ts.draftHpkeOpen(draftParams, sealed.enc, kp.secretKey, garbage(sealed.ciphertext.length), garbage(16));
+      fail(`draft ${kemId}: garbage ct opened`);
+    } catch (e) {
+      if (!(e instanceof Error)) fail(`draft ${kemId}: non-Error throw on garbage ct`);
+    }
+  }
+
+  // HPKE sessions: garbage keys roundtrip and reject every tampering class.
+  {
+    const mode = [ts.MODE_BASE, ts.MODE_PSK, ts.MODE_AUTH, ts.MODE_AUTH_PSK][Math.floor(rand() * 4)];
+    const aeadId = [ts.AEAD_AES_128_GCM, ts.AEAD_AES_256_GCM, ts.AEAD_CHACHA20_POLY1305, ts.AEAD_EXPORT_ONLY][Math.floor(rand() * 4)];
+    const skRm = garbage(32);
+    const skEm = garbage(32);
+    const needsPsk = mode === ts.MODE_PSK || mode === ts.MODE_AUTH_PSK;
+    const needsAuth = mode === ts.MODE_AUTH || mode === ts.MODE_AUTH_PSK;
+    const psk = needsPsk ? garbage(1 + Math.floor(rand() * 64)) : undefined;
+    const pskId = needsPsk ? garbage(1 + Math.floor(rand() * 16)) : undefined;
+    const skSm = needsAuth ? garbage(32) : undefined;
+    const params = {
+      kemId: ts.KEM_DH_X25519,
+      kdfId: ts.KDF_HKDF_SHA256,
+      aeadId,
+      mode,
+      info: garbage(Math.floor(rand() * 32)),
+      psk,
+      pskId,
+      skSm,
+    };
+    const session = ts.newSenderContext(params, ts.x25519.getPublicKey(skRm), skEm);
+    expectBytes('session enc', () => session.enc, 32);
+
+    const exportLen = 1 + Math.floor(rand() * 255);
+    const expCtx = garbage(Math.floor(rand() * 16));
+    expectBytes('session export', () => session.context.export(expCtx, exportLen), exportLen);
+    expectThrow('export over bound', () => session.context.export(expCtx, 255 * 32 + 1));
+
+    if (aeadId === ts.AEAD_EXPORT_ONLY) {
+      expectThrow('export-only seal', () => session.context.seal(garbage(16), garbage(4)));
+    } else {
+      const pt = garbage(Math.floor(rand() * 200));
+      const aad = garbage(Math.floor(rand() * 32));
+      const sealed = session.context.seal(pt, aad);
+      const receiver = ts.newReceiverContext(
+        { ...params, skSm: undefined, pkSm: skSm === undefined ? undefined : ts.x25519.getPublicKey(skSm) },
+        session.enc,
+        skRm,
+      );
+      expectBytes('session open', () => receiver.open(sealed.ciphertext, sealed.tag, aad), pt.length);
+      expectThrow('session open corrupted tag', () => receiver.open(sealed.ciphertext, flipOneByte(sealed.tag), aad));
+      if (pt.length > 0) {
+        expectThrow('session open corrupted ct', () => receiver.open(flipOneByte(sealed.ciphertext), sealed.tag, aad));
+      }
+      const badAad = aad.length > 0 ? flipOneByte(aad) : Uint8Array.of(0);
+      expectThrow('session open wrong aad', () => receiver.open(sealed.ciphertext, sealed.tag, badAad));
+      // A different recipient identity must not be able to decrypt.
+      const outsider = ts.newReceiverContext(
+        { ...params, skSm: undefined, pkSm: skSm === undefined ? undefined : ts.x25519.getPublicKey(skSm) },
+        session.enc,
+        garbage(32),
+      );
+      expectThrow('session open wrong recipient', () => outsider.open(sealed.ciphertext, sealed.tag, aad));
+      // An impostor sender identity must be rejected in auth modes.
+      if (skSm !== undefined) {
+        const impostor = ts.newReceiverContext(
+          { ...params, skSm: undefined, pkSm: ts.x25519.getPublicKey(garbage(32)) },
+          session.enc,
+          skRm,
+        );
+        expectThrow('session open impostor sender', () => impostor.open(sealed.ciphertext, sealed.tag, aad));
+      }
+      // A fresh identical receiver must derive the same plaintext.
+      const again = ts.newReceiverContext(
+        { ...params, skSm: undefined, pkSm: skSm === undefined ? undefined : ts.x25519.getPublicKey(skSm) },
+        session.enc,
+        skRm,
+      );
+      expectBytes('session open replay', () => again.open(sealed.ciphertext, sealed.tag, aad), pt.length);
+    }
+
+    // Argument checks (RFC 9180 §5.1.4): every mode/PSK/auth mismatch throws.
+    expectThrow('base mode with psk', () => ts.newSenderContext({ ...params, mode: ts.MODE_BASE, psk: garbage(32), pskId: garbage(4) }, garbage(32), garbage(32)));
+    if (needsPsk) {
+      expectThrow('psk mode without psk', () => ts.newSenderContext({ ...params, psk: undefined }, garbage(32), garbage(32)));
+      expectThrow('psk mode without psk_id', () => ts.newSenderContext({ ...params, pskId: undefined }, garbage(32), garbage(32)));
+    }
+    if (needsAuth) {
+      expectThrow('auth mode without skSm', () => ts.newSenderContext({ ...params, skSm: undefined }, garbage(32), garbage(32)));
+      expectThrow('auth mode receiver without pkSm', () =>
+        ts.newReceiverContext({ ...params, skSm: undefined, pkSm: undefined }, session.enc, skRm));
+    }
+    expectThrow('unsupported kem_id', () => ts.newSenderContext({ ...params, kemId: 33 }, garbage(32), garbage(32)));
+    expectThrow('unsupported kdf_id', () => ts.newSenderContext({ ...params, kdfId: 2 }, garbage(32), garbage(32)));
+    expectThrow('unsupported aead_id', () => ts.newSenderContext({ ...params, aeadId: 4 }, garbage(32), garbage(32)));
+    expectThrow('pkRm short', () => ts.newSenderContext(params, garbage(31), garbage(32)));
+    expectThrow('skE short', () => ts.newSenderContext(params, ts.x25519.getPublicKey(skRm), garbage(31)));
+    expectThrow('enc short', () => ts.newReceiverContext(params, garbage(31), skRm));
+    expectThrow('skRm short', () => ts.newReceiverContext(params, session.enc, garbage(31)));
+  }
+
+  // KEM-DEM box: fresh-seal roundtrip, every corruption class rejected
+  // (enc sampled + tag/ct/aad), blob version/truncation, wrong key lengths.
+  {
+    const { publicKey: pkRm, secretKey: skRm } = ts.hpkeBoxKeyPair(garbage(32));
+    const pt = garbage(Math.floor(rand() * 200));
+    const aad = garbage(Math.floor(rand() * 32));
+    const sealed = ts.hpkeBoxSeal(pkRm, pt, aad);
+    checks++;
+    if (sealed.enc.length !== 1120 || sealed.tag.length !== 16 || sealed.ciphertext.length !== pt.length) {
+      fail(`box seal shape: enc ${sealed.enc.length} ct ${sealed.ciphertext.length} tag ${sealed.tag.length}`);
+    }
+    expectBytes('box open roundtrip', () => ts.hpkeBoxOpen(sealed.enc, skRm, sealed.ciphertext, sealed.tag, aad), pt.length);
+    expectThrow('box open corrupted tag', () => ts.hpkeBoxOpen(sealed.enc, skRm, sealed.ciphertext, flipOneByte(sealed.tag), aad));
+    if (pt.length > 0) {
+      expectThrow('box open corrupted ct', () => ts.hpkeBoxOpen(sealed.enc, skRm, flipOneByte(sealed.ciphertext), sealed.tag, aad));
+    }
+    const badAad = aad.length > 0 ? flipOneByte(aad) : Uint8Array.of(0);
+    expectThrow('box open wrong aad', () => ts.hpkeBoxOpen(sealed.enc, skRm, sealed.ciphertext, sealed.tag, badAad));
+    expectThrow('box open corrupted enc', () => ts.hpkeBoxOpen(flipOneByte(sealed.enc), skRm, sealed.ciphertext, sealed.tag, aad));
+    expectThrow('box open wrong seed', () => ts.hpkeBoxOpen(sealed.enc, garbage(32), sealed.ciphertext, sealed.tag, aad));
+    const blob = ts.hpkeBoxPack(sealed);
+    expectBytes('box unpack roundtrip', () => ts.hpkeBoxUnpack(blob, skRm, aad), pt.length);
+    expectThrow('box unpack corrupted', () => ts.hpkeBoxUnpack(flipOneByte(blob), skRm, aad));
+    expectThrow('box blob truncated', () => ts.hpkeBoxUnpack(blob.subarray(0, blob.length - 1), skRm));
+    const badVersion = Uint8Array.from(blob);
+    badVersion[0] = 2;
+    expectThrow('box blob version', () => ts.hpkeBoxUnpack(badVersion, skRm));
+    expectThrow('box seed short', () => ts.hpkeBoxKeyPair(garbage(31)));
+    expectThrow('box pk short', () => ts.hpkeBoxSeal(pkRm.subarray(1), pt));
+  }
+}
+
+
 {
   const inst = ts.slh_dsa_sha2_128f;
   const kp = inst.keygen(garbage(inst.lengths.seed));
@@ -409,6 +683,216 @@ for (const [algo, kem] of Object.entries({
   }
 }
 
+// HPKE-stack differentials: garbage-keyed RFC 9180 sessions (every mode ×
+// AEAD), deterministic draft PQ sessions (vector literals as entropy), and
+// box cases — both twins must agree byte-for-byte, including which corrupted
+// message each side rejects. The box fresh-seal case compares only the opened
+// plaintext (fresh randomness differs per platform by design).
+{
+  const push = (c) => diffCases.push({ name: `fuzz-${c.algo}-${diffCases.length}`, ...c });
+  const vectors = JSON.parse(readFileSync(join(ROOT, 'vectors', 'hpke', 'hpke-pq', 'test-vectors.json'), 'utf8'));
+  const DRAFT_FUZZ = [
+    [0x0041, 0x0001, 1],
+    [0x0042, 0x0002, 2],
+    [0x0050, 0x0001, 1],
+    [0x647a, 0x0011, 3],
+    [0x0010, 0x0010, 1],
+  ];
+  for (const [kemId, kdfId, aeadId] of DRAFT_FUZZ) {
+    const v = vectors.find((s) => s.kem_id === kemId && s.kdf_id === kdfId && s.aead_id === aeadId);
+    if (!v) throw new Error(`fuzz: missing vector suite ${kemId}/${kdfId}/${aeadId}`);
+    push({
+      algo: 'draft-session',
+      kemId,
+      kdfId,
+      aead: { 1: 1, 2: 2, 3: 3 }[aeadId],
+      mode: 0,
+      info: hex(garbage(10)),
+      ikmR: v.ikmR,
+      randomness: v.ikmE,
+      msgs: [0, 5, 33].map((ptLen) => ({
+        pt: hex(garbage(ptLen)),
+        aad: hex(garbage(3)),
+      })),
+      exports: [{ ctx: hex(garbage(4)), L: 32 }],
+      flip: 2,
+    });
+  }
+
+  for (const mode of [ts.MODE_BASE, ts.MODE_PSK, ts.MODE_AUTH, ts.MODE_AUTH_PSK]) {
+    for (const aeadId of [ts.AEAD_AES_128_GCM, ts.AEAD_AES_256_GCM, ts.AEAD_CHACHA20_POLY1305, ts.AEAD_EXPORT_ONLY]) {
+      const needsPsk = mode === ts.MODE_PSK || mode === ts.MODE_AUTH_PSK;
+      const needsAuth = mode === ts.MODE_AUTH || mode === ts.MODE_AUTH_PSK;
+      push({
+        algo: 'hpke-session',
+        mode,
+        aead: aeadId,
+        skRm: hex(garbage(32)),
+        skEm: hex(garbage(32)),
+        skSm: needsAuth ? hex(garbage(32)) : undefined,
+        psk: needsPsk ? hex(garbage(1 + Math.floor(rand() * 64))) : undefined,
+        pskId: needsPsk ? hex(garbage(1 + Math.floor(rand() * 16))) : undefined,
+        info: hex(garbage(Math.floor(rand() * 32))),
+        msgs: aeadId === ts.AEAD_EXPORT_ONLY ? [] : [0, 1, 17, 255].map(() => ({
+          pt: hex(garbage(Math.floor(rand() * 256))),
+          aad: hex(garbage(Math.floor(rand() * 16))),
+        })),
+        exports: [
+          { ctx: hex(garbage(Math.floor(rand() * 8))), L: 16 },
+          { ctx: hex(garbage(Math.floor(rand() * 8))), L: 64 },
+        ],
+        // Corrupt the last message's tag: both sides must throw.
+        ...(aeadId === ts.AEAD_EXPORT_ONLY ? {} : { flip: 3 }),
+      });
+    }
+  }
+
+  for (let i = 0; i < 2; i++) {
+    const seed = hex(garbage(32));
+    const randomness = hex(garbage(64));
+    push({ algo: 'box-seal', seed, randomness, pt: hex(garbage(Math.floor(rand() * 64) + 1)), aad: hex(garbage(Math.floor(rand() * 16))) });
+    push({ algo: 'box-pack', seed, randomness, pt: hex(garbage(8)), aad: hex(garbage(4)) });
+    push({ algo: 'box-fresh-open', seed, pt: hex(garbage(12)), aad: hex(garbage(2)) });
+  }
+}
+
+// TS-side compute for the HPKE-stack differentials.
+function fuzzTsCompute(c) {
+  switch (c.algo) {
+    case 'hpke-session': {
+      const params = {
+        kemId: ts.KEM_DH_X25519,
+        kdfId: ts.KDF_HKDF_SHA256,
+        aeadId: c.aead,
+        mode: c.mode,
+        info: Buffer.from(c.info ?? '', 'hex'),
+        psk: c.psk !== undefined ? Buffer.from(c.psk, 'hex') : undefined,
+        pskId: c.pskId !== undefined ? Buffer.from(c.pskId, 'hex') : undefined,
+        skSm: c.skSm !== undefined ? Buffer.from(c.skSm, 'hex') : undefined,
+      };
+      const session = ts.newSenderContext(
+        params,
+        ts.x25519.getPublicKey(Buffer.from(c.skRm, 'hex')),
+        Buffer.from(c.skEm, 'hex'),
+      );
+      const out = { enc: hex(session.enc) };
+      const sealedCts = [];
+      const sealedTags = [];
+      c.msgs.forEach((m, i) => {
+        const sealed = session.context.seal(Buffer.from(m.pt, 'hex'), Buffer.from(m.aad, 'hex'));
+        out[`msg${i}`] = hex(Buffer.concat([sealed.ciphertext, sealed.tag]));
+        sealedCts.push(sealed.ciphertext);
+        sealedTags.push(sealed.tag);
+      });
+      const receiver = ts.newReceiverContext(
+        { ...params, skSm: undefined, pkSm: c.skSm !== undefined ? ts.x25519.getPublicKey(Buffer.from(c.skSm, 'hex')) : undefined },
+        session.enc,
+        Buffer.from(c.skRm, 'hex'),
+      );
+      c.msgs.forEach((m, i) => {
+        let ct = sealedCts[i];
+        let tag = sealedTags[i];
+        let corrupted = false;
+        if (c.flip !== undefined && c.flip === i) {
+          tag = tag.slice();
+          tag[0] = tag[0] ^ 0x01;
+          corrupted = true;
+        }
+        try {
+          receiver.open(ct, tag, Buffer.from(m.aad, 'hex'));
+          if (corrupted) throw new Error('corrupted message opened on the TS side');
+          out[`open${i}`] = 'ok';
+        } catch (err) {
+          if (!corrupted) throw err;
+          out[`open${i}`] = 'throws';
+        }
+      });
+      c.exports.forEach((x, i) => {
+        out[`exp${i}`] = hex(session.context.export(Buffer.from(x.ctx, 'hex'), x.L));
+        out[`rexp${i}`] = hex(receiver.export(Buffer.from(x.ctx, 'hex'), x.L));
+      });
+      return out;
+    }
+    case 'draft-session': {
+      const params = {
+        kemId: c.kemId,
+        kdfId: c.kdfId,
+        aeadId: c.aead,
+        mode: c.mode,
+        info: Buffer.from(c.info ?? '', 'hex'),
+        psk: c.psk !== undefined ? Buffer.from(c.psk, 'hex') : undefined,
+        pskId: c.pskId !== undefined ? Buffer.from(c.pskId, 'hex') : undefined,
+      };
+      const kp = ts.draftDeriveKeyPair(c.kemId, Buffer.from(c.ikmR, 'hex'));
+      const out = { pk: hex(kp.publicKey), sk: hex(kp.secretKey) };
+      const sender = ts.draftNewSenderContext(params, kp.publicKey, Buffer.from(c.randomness, 'hex'));
+      out.enc = hex(sender.enc);
+      const receiver = ts.draftNewReceiverContext(params, sender.enc, kp.secretKey);
+      c.msgs.forEach((m, i) => {
+        const sealed = sender.context.seal(Buffer.from(m.pt, 'hex'), Buffer.from(m.aad, 'hex'));
+        const ctTag = Buffer.concat([sealed.ciphertext, sealed.tag]);
+        out[`msg${i}`] = hex(ctTag);
+        let tag = ctTag.subarray(ctTag.length - 16);
+        const ct = ctTag.subarray(0, ctTag.length - 16);
+        let corrupted = false;
+        if (c.flip !== undefined && c.flip === i) {
+          tag = tag.slice();
+          tag[0] = tag[0] ^ 0x01;
+          corrupted = true;
+        }
+        try {
+          const opened = receiver.open(ct, tag, Buffer.from(m.aad, 'hex'));
+          if (corrupted) throw new Error('corrupted message opened on the TS side');
+          out[`open${i}`] = hex(opened);
+        } catch (err) {
+          if (!corrupted) throw err;
+          out[`open${i}`] = 'throws';
+        }
+      });
+      c.exports.forEach((x, i) => {
+        out[`exp${i}`] = hex(sender.context.exportSecret(Buffer.from(x.ctx, 'hex'), x.L));
+        out[`rexp${i}`] = hex(receiver.exportSecret(Buffer.from(x.ctx, 'hex'), x.L));
+      });
+      return out;
+    }
+    case 'box-seal': {
+      const { publicKey: pkRm, secretKey: skRm } = ts.hpkeBoxKeyPair(Buffer.from(c.seed, 'hex'));
+      const det = ts.draftHpkeSeal(
+        { kemId: ts.HPKE_BOX_KEM_ID, kdfId: ts.HPKE_BOX_KDF_ID, aeadId: ts.HPKE_BOX_AEAD_ID, mode: ts.HPKE_BOX_MODE, info: new Uint8Array(0) },
+        pkRm,
+        Buffer.from(c.pt, 'hex'),
+        Buffer.from(c.aad, 'hex'),
+        Buffer.from(c.randomness, 'hex'),
+      );
+      return {
+        enc: hex(det.enc),
+        ct: hex(det.ciphertext),
+        tag: hex(det.tag),
+        open: hex(ts.hpkeBoxOpen(det.enc, skRm, det.ciphertext, det.tag, Buffer.from(c.aad, 'hex'))),
+      };
+    }
+    case 'box-pack': {
+      const { publicKey: pkRm, secretKey: skRm } = ts.hpkeBoxKeyPair(Buffer.from(c.seed, 'hex'));
+      const det = ts.draftHpkeSeal(
+        { kemId: ts.HPKE_BOX_KEM_ID, kdfId: ts.HPKE_BOX_KDF_ID, aeadId: ts.HPKE_BOX_AEAD_ID, mode: ts.HPKE_BOX_MODE, info: new Uint8Array(0) },
+        pkRm,
+        Buffer.from(c.pt, 'hex'),
+        Buffer.from(c.aad, 'hex'),
+        Buffer.from(c.randomness, 'hex'),
+      );
+      const blob = ts.hpkeBoxPack(det);
+      return { blob: hex(blob), unpack: hex(ts.hpkeBoxUnpack(blob, skRm, Buffer.from(c.aad, 'hex'))) };
+    }
+    case 'box-fresh-open': {
+      const { publicKey: pkRm, secretKey: skRm } = ts.hpkeBoxKeyPair(Buffer.from(c.seed, 'hex'));
+      const sealed = ts.hpkeBoxSeal(pkRm, Buffer.from(c.pt, 'hex'), Buffer.from(c.aad, 'hex'));
+      return { open: hex(ts.hpkeBoxOpen(sealed.enc, skRm, sealed.ciphertext, sealed.tag, Buffer.from(c.aad, 'hex'))) };
+    }
+    default:
+      throw new Error(`unknown algo ${c.algo}`);
+  }
+}
+
 const tmp = mkdtempSync(join(tmpdir(), 'pq-fuzz-'));
 try {
   const inputPath = join(tmp, 'input.json');
@@ -426,16 +910,34 @@ try {
     const dartByName = new Map(dart.map((r) => [r.name, r.out]));
     for (const c of diffCases) {
       checks++;
-      const kem =
-        c.algo === 'ml-kem512-reject' ? ts.ml_kem512 :
-        c.algo === 'ml-kem768-reject' ? ts.ml_kem768 :
-        c.algo === 'ml-kem1024-reject' ? ts.ml_kem1024 :
-        c.algo === 'ml-kem768-p256-reject' ? ts.ml_kem768_p256 : ts.ml_kem1024_p384;
-      const kp = kem.keygen(Buffer.from(c.seed, 'hex'));
-      const tsKrej = hex(kem.decapsulate(Buffer.from(c.ct, 'hex'), kp.secretKey));
-      const dartKrej = dartByName.get(c.name)?.Krej;
-      if (dartKrej !== tsKrej) {
-        fail(`${c.name}: implicit rejection diverged\n  ts:   ${tsKrej}\n  dart: ${dartKrej}`);
+      if (c.algo.endsWith('-reject')) {
+        const kem =
+          c.algo === 'ml-kem512-reject' ? ts.ml_kem512 :
+          c.algo === 'ml-kem768-reject' ? ts.ml_kem768 :
+          c.algo === 'ml-kem1024-reject' ? ts.ml_kem1024 :
+          c.algo === 'ml-kem768-p256-reject' ? ts.ml_kem768_p256 : ts.ml_kem1024_p384;
+        const kp = kem.keygen(Buffer.from(c.seed, 'hex'));
+        const tsKrej = hex(kem.decapsulate(Buffer.from(c.ct, 'hex'), kp.secretKey));
+        const dartKrej = dartByName.get(c.name)?.Krej;
+        if (dartKrej !== tsKrej) {
+          fail(`${c.name}: implicit rejection diverged\n  ts:   ${tsKrej}\n  dart: ${dartKrej}`);
+        }
+        continue;
+      }
+      // HPKE-stack differential: compare every output field.
+      const want = fuzzTsCompute(c);
+      const got = dartByName.get(c.name);
+      if (got === undefined) {
+        fail(`${c.name}: missing from dart results`);
+        continue;
+      }
+      for (const [field, value] of Object.entries(want)) {
+        if (got[field] !== value) {
+          fail(`${c.name}.${field} diverged\n  ts:   ${value}\n  dart: ${got[field]}`);
+        }
+      }
+      if (Object.keys(got).length !== Object.keys(want).length) {
+        fail(`${c.name} field count: ts ${Object.keys(want).length} dart ${Object.keys(got).length}`);
       }
     }
   }
@@ -444,5 +946,5 @@ try {
 }
 
 if (process.exitCode !== 1) {
-  console.log(`fuzz: ${checks} invariant checks + ${diffCases.length} cross-platform rejection differentials passed (seed ${SEED})`);
+  console.log(`fuzz: ${checks} invariant checks + ${diffCases.length} cross-platform differentials passed (seed ${SEED})`);
 }

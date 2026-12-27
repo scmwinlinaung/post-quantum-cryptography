@@ -1,5 +1,54 @@
 # Changelog
 
+## 0.6.0
+
+- **HPKE (RFC 9180)** — the full standard: DHKEM(X25519, HKDF-SHA256), all
+  four modes (base / PSK / auth / auth-PSK), AES-128/256-GCM +
+  ChaCha20-Poly1305 + the Export-Only AEAD (0xffff, exporter interface
+  only). One-shot `hpkeSeal` / `hpkeOpen`, multi-message `newSenderContext`
+  / `newReceiverContext` with running sequence numbers (big-int sequence
+  nonces per §5.2), §5.3 secret export (`exportSecret` on every context),
+  and §7.1.3 `deriveKeyPair`. Validated byte-exact against the official
+  Appendix A suites A.1–A.7 (every mode of every suite: setup key schedule,
+  all encryptions with nonce recomputation, all exports).
+- **draft-ietf-hpke-pq-05 PQ suites** — post-quantum and hybrid HPKE from
+  the draft's revised single-stage interface: ML-KEM-512/768/1024, the
+  MLKEM768-P256 / MLKEM1024-P384 hybrids, MLKEM768-X25519, and classical
+  DHKEM rows for P-256 / P-384 / X25519 — paired with HKDF-SHA2 and the
+  one-stage SHAKE / TurboSHAKE KDFs, in base and PSK modes (the revised
+  interface defines no auth modes; modes 2/3 throw by design). Draft KEM
+  secret keys are serialized seeds (ML-KEM: 64-byte seed, hybrids: 32-byte
+  root seed); encapsulation randomness lengths follow the draft per KEM
+  (32/64/160/80 bytes). Replay of the official 13-suite vector set from
+  hpkewg/hpke-pq, byte-exact (the X448 row is vendored but marked
+  non-replayable — no X448 in this package). **Draft caveat**: outputs are
+  only stable relative to `draftSpec` (`draft-ietf-hpke-pq-05`); the draft
+  can still change before RFC publication.
+- **The KEM-DEM box** — `hpkeBoxSeal` / `hpkeBoxOpen` / `hpkeBoxPack` /
+  `hpkeBoxUnpack`: one-call post-quantum authenticated encryption over a
+  frozen suite (MLKEM768-X25519 + HKDF-SHA256 + AES-256-GCM, base mode,
+  format version `0x01‖enc‖ciphertext‖tag`). Recipient keys are 32-byte
+  root seeds; `hpkeBoxKeyPair(seed)` derives them deterministically. The
+  box takes **no randomness parameter** — every seal uses fresh
+  encapsulation randomness, so the ephemeral-reuse footgun cannot exist
+  (deterministic artifacts stay the draft module's job). Any tampering of
+  the blob, ciphertext, tag, or aad mismatch throws an `ArgumentError` with
+  a `box:` prefix. The first pure-Dart PQ seal/open API of this shape.
+- **Symmetric primitives, owned and vector-pinned**: HKDF
+  (`hkdfExtract` / `hkdfExpand`, RFC 5869 §A), AES-GCM
+  (`aesGcmSeal` / `aesGcmOpen`, 16/24/32-byte keys, SP 800-38D — GHASH over
+  an AES core validated against FIPS 197 C.1–C.3 plus Wycheproof's
+  adversarial suite), ChaCha20 / Poly1305 / ChaCha20-Poly1305 (RFC 8439,
+  incl. the RFC's own keystream⊕plaintext identity checks and Wycheproof's
+  AEAD suite). All zero-dependency.
+- **Validation regime extended**: RFC 9180 A.1–A.7 replay, hpke-pq draft
+  vector replay, RFC 5869 / RFC 8439 / FIPS 197 / Wycheproof AEAD suites,
+  the cross-language differential (168 cases, both directions), golden
+  fixtures (`golden-v0.6.0.json`, 39 cases), a seeded differential fuzz
+  (7,518 invariant checks + 59 cross-platform differentials), and a new
+  suite-parity CI gate asserting the RFC + draft + box suite constants are
+  identical across both twins.
+
 ## 0.5.1
 
 - **SHA-256 FIPS 180-4 §5.1.1 fix** — the padding block wrote the high word
