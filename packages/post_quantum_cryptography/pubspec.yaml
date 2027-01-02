@@ -3,7 +3,7 @@ description: >-
   Pure-Dart post-quantum crypto: ML-KEM, ML-DSA, SLH-DSA (FIPS 203-205),
   Falcon, CG hybrids, RFC 9180 HPKE + PQ draft suites + KEM-DEM box,
   X25519, SHA-2/3. Zero dependencies.
-version: 0.6.0
+version: 0.6.1
 homepage: https://scmwinlinaung.github.io/post-quantum-cryptography/
 repository: https://github.com/scmwinlinaung/post-quantum-cryptography/tree/main/packages/post_quantum_cryptography
 issue_tracker: https://github.com/scmwinlinaung/post-quantum-cryptography/issues
@@ -11,7 +11,6 @@ issue_tracker: https://github.com/scmwinlinaung/post-quantum-cryptography/issues
 environment:
   sdk: ^3.4.0
 
-# Phase 1-2 note: `crypto` (^3.0.0) is added with SLH-DSA (SHA-2 variants).
 dependencies: {}
 
 dev_dependencies:

@@ -1,7 +1,7 @@
 name: demo_flutter
 description: >-
-  Demo Flutter app for the post_quantum_cryptography package: ML-KEM key exchange and
-  ML-DSA- or SLH-DSA-signed messages between two simulated parties.
+  Demo Flutter app for post_quantum_cryptography: ML-KEM/hybrid key exchange,
+  ML-DSA/SLH-DSA/Falcon chat, PQ KEM-DEM Box & HPKE, and X.509/COSE encodings.
 publish_to: 'none'
 version: 1.0.0+1
 

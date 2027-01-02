@@ -21,8 +21,13 @@ identical across both languages by CI.
 | Signature | ML-DSA-44 / 65 / 87 | FIPS 204 |
 | Signature | SLH-DSA-SHA2/SHAKE-128f/128s/192f/192s/256f/256s | FIPS 205 |
 | Signature | Falcon-512 / 1024 (+ padded variants) | Falcon round 3 (FN-DSA pending FIPS 206) |
-| Hash | SHA3-256/384/512, SHAKE128/256 | FIPS 202 |
+| Hash | SHA3-256/384/512, SHAKE128/256, TurboSHAKE128/256 | FIPS 202 / RFC 9861 |
 | Hash | SHA-256 / SHA-384 / SHA-512 / HMAC | FIPS 180-4 / RFC 2104 |
+| HPKE | DHKEM(X25519, HKDF-SHA256), all 4 modes (base/PSK/auth/auth-PSK) | RFC 9180 |
+| HPKE (PQ) | draft-ietf-hpke-pq-05 suites (ML-KEM, CG hybrids, MLKEM768-X25519, DHKEM P-256/P-384/X25519 × HKDF-SHA2 / SHAKE / TurboSHAKE) | draft-ietf-hpke-pq-05 |
+| AEAD box | `hpkeBoxSeal` / `hpkeBoxOpen` / `hpkeBoxPack` / `hpkeBoxUnpack` (MLKEM768-X25519 + HKDF-SHA256 + AES-256-GCM) | package convention over draft-ietf-hpke-pq-05 |
+| AEAD / KDF | AES-GCM (128/192/256), ChaCha20, Poly1305, ChaCha20-Poly1305, HKDF | SP 800-38D / RFC 8439 / RFC 5869 |
+| Key encoding | ML-DSA COSE_Key (RFC 9964); ML-KEM & ML-DSA SPKI, PKCS#8, PEM | RFC 9052 / 9935 / 9881 / 7468 |
 
 HQC is intentionally out of scope (draft spec, no settled standard).
 Algorithms ship per release phase as their validation completes; see each
@@ -48,6 +53,7 @@ npm test -w @winlinaung/post-quantum
 cd packages/post_quantum_cryptography && dart pub get && dart test --test-randomize-ordering-seed=random
 node scripts/cross-check.mjs      # Dart == JS byte-for-byte proof
 node scripts/bench-ts.mjs         # TS benchmarks (build dist first)
+dart --packages=packages/post_quantum_cryptography/.dart_tool/package_config.json scripts/bench-dart.dart  # Dart benchmarks
 node scripts/local-ci.mjs         # pre-push gate: every workflow step, locally (--fast skips full suites)
 node scripts/check-registry-parity.mjs
 ```

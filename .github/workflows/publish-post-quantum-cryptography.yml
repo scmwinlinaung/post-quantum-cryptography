@@ -101,7 +101,7 @@ jobs:
           REPO: ${{ github.repository }}
         run: |
           python3 - <<'PYEOF'
-          import json, os, re, sys, urllib.request
+          import json, os, re, sys, urllib.error, urllib.request
 
           local = re.search(r"^version: ([0-9.]+)",
                             open("packages/post_quantum_cryptography/pubspec.yaml").read(),
@@ -151,7 +151,18 @@ jobs:
               headers={"Authorization": f"Bearer {pat}",
                        "Accept": "application/vnd.github+json"},
               method="POST")
-          urllib.request.urlopen(req)
+          try:
+              urllib.request.urlopen(req)
+          except urllib.error.HTTPError as err:
+              # 422 Unprocessable Entity = tag already exists (e.g. an explicit
+              # `git push origin vX.Y.Z` raced this main-push run). The tag-push
+              # workflow run handles publishing, so exit cleanly instead of red.
+              if err.code == 422:
+                  out.write("should-publish=false\n")
+                  print(f"::notice::tag {tag} already exists — skipping auto-tag "
+                        "(the tag release run handles publishing).")
+                  sys.exit(0)
+              raise
           print(f"created tag {tag} at {sha} — release run starting")
           out.write("should-publish=false\n")
           PYEOF

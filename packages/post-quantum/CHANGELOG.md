@@ -1,5 +1,29 @@
 # Changelog
 
+## 0.6.1
+
+- **Demos upgraded to v0.6**:
+  - `apps/demo-web`: added interactive **PQ KEM-DEM Box & RFC 9180 HPKE**
+    section (`hpkeBoxKeyPair` → `hpkeBoxSeal`/`hpkeBoxPack` → `hpkeBoxUnpack`
+    + fail-closed tamper check + one-click RFC 9180 X25519 HPKE roundtrip) and
+    **Key encodings** section (ML-KEM & ML-DSA SPKI/PKCS#8/PEM across
+    `seed`/`expanded`/`both` forms + RFC 9964 ML-DSA COSE_Key, roundtrip
+    verification, and strict canonical decoder tamper checks including the
+    RFC §8.2 consistency check). Included PQ Box in the guided auto-demo.
+  - `apps/demo_flutter`: upgraded to a responsive 3-tab layout (**Chat** with
+    X-Wing + CG hybrid KEM options, **PQ Box** with KEM-DEM Box + RFC 9180
+    HPKE, and **Encodings** with X.509 SPKI/PKCS#8/PEM + ML-DSA COSE_Key), with
+    widget tests covering all tabs.
+- **Benchmarks**: extended `scripts/bench-ts.mjs` with X-Wing, RFC 9180 HPKE,
+  and KEM-DEM Box benchmarks; added matching Dart twin harness
+  `scripts/bench-dart.dart`; published measured ops/sec tables in both package
+  READMEs.
+- **Docs & metadata**: refreshed root `README.md`, package READMEs, root export
+  comments, and expanded npm package keywords for discoverability.
+- **CI**: hardened `.github/workflows/publish-post-quantum-cryptography.yml`
+  Release-decision guard to catch HTTP 422 when an explicitly pushed release
+  tag races the branch-push auto-tag step (emits a notice and exits cleanly).
+
 ## 0.6.0
 
 - **HPKE (RFC 9180)** — the full standard: DHKEM(X25519, HKDF-SHA256), all

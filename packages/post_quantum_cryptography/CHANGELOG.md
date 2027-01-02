@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.6.1
+
+- **Demos upgraded to v0.6**:
+  - `apps/demo_flutter`: upgraded to a responsive 3-tab layout (**Chat** with
+    X-Wing + CG hybrid KEM options alongside ML-KEM, **PQ Box** with
+    `hpkeBoxKeyPair`/`hpkeBoxSeal`/`hpkeBoxPack`/`hpkeBoxUnpack` + fail-closed
+    tamper check + RFC 9180 X25519 HPKE, and **Encodings** with X.509
+    SPKI/PKCS#8/PEM + RFC 9964 ML-DSA COSE_Key roundtrip & tamper checks),
+    with widget tests covering all tabs.
+  - `apps/demo-web`: added matching interactive PQ KEM-DEM Box / RFC 9180 HPKE
+    and Key encodings playground sections.
+- **Benchmarks**: added Dart twin benchmark harness `scripts/bench-dart.dart`
+  matching `scripts/bench-ts.mjs` (including X-Wing, RFC 9180 HPKE, and KEM-DEM
+  Box); published measured ops/sec tables in both package READMEs.
+- **Docs & metadata**: refreshed root `README.md`, package READMEs, and library
+  doc headers; cleaned up an obsolete dependency comment in `pubspec.yaml`.
+- **CI**: hardened `.github/workflows/publish-post-quantum-cryptography.yml`
+  Release-decision guard to catch HTTP 422 when an explicitly pushed release
+  tag races the branch-push auto-tag step (emits a notice and exits cleanly).
+
 ## 0.6.0
 
 - **HPKE (RFC 9180)** — the full standard: DHKEM(X25519, HKDF-SHA256), all

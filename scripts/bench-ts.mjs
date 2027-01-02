@@ -96,3 +96,45 @@ const cgEncP384 = pq.ml_kem1024_p384.encapsulate(cgP384.publicKey);
 bench('decapsulate', (e) => pq.ml_kem1024_p384.decapsulate(e.cipherText, cgP384.secretKey), {
   init: () => cgEncP384,
 });
+
+console.log('\n== X-Wing (ML-KEM-768 + X25519) ==');
+const xw = pq.ml_kem768_x25519.keygen();
+bench('keygen', () => pq.ml_kem768_x25519.keygen());
+bench('encapsulate', (kp) => pq.ml_kem768_x25519.encapsulate(kp.publicKey), {
+  init: () => xw,
+});
+const xwEnc = pq.ml_kem768_x25519.encapsulate(xw.publicKey);
+bench('decapsulate', (e) => pq.ml_kem768_x25519.decapsulate(e.cipherText, xw.secretKey), {
+  init: () => xwEnc,
+});
+
+console.log('\n== HPKE (RFC 9180 X25519 + AES-128-GCM) ==');
+const hpkeParams = {
+  kemId: pq.KEM_DH_X25519,
+  kdfId: pq.KDF_HKDF_SHA256,
+  aeadId: pq.AEAD_AES_128_GCM,
+  mode: pq.MODE_BASE,
+};
+const hpkeKp = pq.deriveKeyPair(msg32);
+bench('hpkeSeal (1024B)', (kp) => pq.hpkeSeal(hpkeParams, kp.publicKey, msg1024), {
+  init: () => hpkeKp,
+});
+const hpkeSealed = pq.hpkeSeal(hpkeParams, hpkeKp.publicKey, msg1024);
+bench(
+  'hpkeOpen (1024B)',
+  (s) => pq.hpkeOpen(hpkeParams, s.enc, hpkeKp.secretKey, s.ciphertext, s.tag),
+  { init: () => hpkeSealed },
+);
+
+console.log('\n== KEM-DEM Box (MLKEM768-X25519 + AES-256-GCM) ==');
+const boxKp = pq.hpkeBoxKeyPair(msg32);
+bench('hpkeBoxSeal (1024B)', (kp) => pq.hpkeBoxSeal(kp.publicKey, msg1024), {
+  init: () => boxKp,
+});
+const boxSealed = pq.hpkeBoxSeal(boxKp.publicKey, msg1024);
+const boxBlob = pq.hpkeBoxPack(boxSealed);
+bench(
+  'hpkeBoxUnpack/Open (1024B)',
+  (s) => pq.hpkeBoxUnpack(s.blob, boxKp.secretKey),
+  { init: () => ({ blob: boxBlob }) },
+);

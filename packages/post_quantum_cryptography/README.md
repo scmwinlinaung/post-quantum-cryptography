@@ -126,9 +126,13 @@ byte-for-byte cross-language checks):
 - **v0.6.0**: HPKE (RFC 9180), draft-ietf-hpke-pq-05 PQ suites, the
   KEM-DEM box, and the symmetric primitives they need (HKDF, AES-GCM,
   ChaCha20, Poly1305, ChaCha20-Poly1305)
-- **later** *(planned)*: HashML-DSA (FIPS 204 §5.4 pre-hash), externalMu,
-  FN-DSA (FIPS 206, when final), HQC; the draft HPKE suites track
-  draft-ietf-hpke-pq to RFC status
+- **v0.6.1**: interactive PQ KEM-DEM Box / RFC 9180 HPKE and X.509/PEM/COSE_Key
+  tabs in both web & Flutter demos, TS + Dart benchmark harnesses with
+  published ops/sec numbers, and pub.dev workflow tag-race hardening
+- **later** *(planned)*: per-family npm subpath exports, composite/hybrid
+  signatures, HashML-DSA (FIPS 204 §5.4 pre-hash), externalMu, FN-DSA (FIPS
+  206, when final), HQC; the draft HPKE suites track draft-ietf-hpke-pq to RFC
+  status
 
 ## Key & artifact sizes
 
@@ -523,16 +527,35 @@ no platform channels, no native libraries, nothing to link.
 
 ## Performance expectations
 
-Pure Dart, no FFI — so expect these orders of magnitude on a modern laptop:
-ML-KEM, ML-DSA and Falcon operations run in milliseconds and are comfortable
-for interactive use (Falcon-1024 keygen takes ~0.4 s — it solves a lattice
-NTRU equation; signing and verification are milliseconds); SLH-DSA's fast
-(`f`) variants take seconds per signature, and the small (`s`) variants take
-minutes — by design, SLH-DSA performs tens of thousands of hash operations
-per signature. Verification is always faster than signing. AOT-compiled
-Flutter builds are typically faster than JIT; raw throughput is not the
-design goal — correctness and auditability are. If you need native-lib speed
-for SLH-DSA today, wait for a FFI-accelerated build.
+Pure Dart, no FFI — ML-KEM, ML-DSA, hybrid KEMs, Falcon signing/verification,
+and HPKE/box operations run in low milliseconds on the Dart VM and AOT-compiled
+Flutter builds. Verification is always faster than signing, and SLH-DSA's
+small (`s`) variants take minutes by design. Raw throughput is not the design
+goal — correctness and auditability are — but pure Dart's 64-bit integers keep
+lattice and Keccak paths fast even without native bindings.
+
+Measured median throughput on Apple M1, Dart SDK 3.13.5 VM
+(`dart --packages=packages/post_quantum_cryptography/.dart_tool/package_config.json scripts/bench-dart.dart`,
+5 rounds × 700 ms per operation — reproduce locally on your hardware):
+
+| Operation | ops/s | approx. ms/op |
+| --- | ---: | ---: |
+| `sha3_256` (1,024 B) | 32,972 | 0.030 ms |
+| `sha256` (1,024 B) | 105,488 | 0.009 ms |
+| `sha512` (1,024 B) | 202,268 | 0.005 ms |
+| ML-KEM-768 `keygen` / `encapsulate` / `decapsulate` | 3,357 / 2,719 / 2,355 | 0.30 / 0.37 / 0.42 ms |
+| X-Wing (ML-KEM-768 + X25519) `keygen` / `encap` / `decap` | 780 / 427 / 366 | 1.28 / 2.34 / 2.74 ms |
+| MLKEM768-P256 `keygen` / `encap` / `decap` | 768 / 429 / 370 | 1.30 / 2.33 / 2.71 ms |
+| MLKEM1024-P384 `keygen` / `encap` / `decap` | 340 / 170 / 156 | 2.94 / 5.90 / 6.43 ms |
+| ML-DSA-65 `keygen` / `sign` / `verify` | 910 / 240 / 872 | 1.10 / 4.17 / 1.15 ms |
+| SLH-DSA-SHA2-128f `keygen` / `sign` / `verify` | 302 / 12.9 / 219 | 3.32 / 77.5 / 4.57 ms |
+| Falcon-512 `keygen` / `sign` / `verify` | 11.4 / 815 / 5,534 | 87.7 / 1.23 / 0.18 ms |
+| RFC 9180 HPKE X25519 + AES-128-GCM `seal` / `open` (1 KiB) | 352 / 375 | 2.84 / 2.67 ms |
+| KEM-DEM Box (MLKEM768-X25519 + AES-256-GCM) `seal` / `open` (1 KiB) | 313 / 275 | 3.20 / 3.63 ms |
+
+The TypeScript twin (`@winlinaung/post-quantum`) ships an identical harness
+(`scripts/bench-ts.mjs`) producing byte-identical keys, ciphertexts,
+signatures, HPKE envelopes, box blobs, and X.509/COSE encodings.
 
 ## Validation regime
 
@@ -714,9 +737,13 @@ final standard.
 
 ## Playground
 
-Try every algorithm in the browser — keys, encapsulation, signatures — no
-install needed: **[Post-Quantum Playground](https://scmwinlinaung.github.io/post-quantum-cryptography/)**
-(runs entirely client-side; nothing you generate ever leaves the tab).
+Try every algorithm in the browser — ML-KEM & hybrid KEMs, the one-call PQ
+KEM-DEM Box & RFC 9180 HPKE, ML-DSA / SLH-DSA / Falcon signatures, X.509
+SPKI/PKCS#8/PEM & COSE_Key encoding inspection, and SHA-3/SHAKE — no install
+needed: **[Post-Quantum Playground](https://scmwinlinaung.github.io/post-quantum-cryptography/)**
+(runs entirely client-side; nothing you generate ever leaves the tab). The
+companion Flutter app in `apps/demo_flutter` mirrors the same three flows
+(Chat, PQ Box, and Encodings) locally on Dart/Flutter.
 
 ## Buy me a coffee
 

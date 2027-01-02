@@ -129,9 +129,14 @@ byte-for-byte cross-language checks):
 - **v0.6.0**: HPKE (RFC 9180), draft-ietf-hpke-pq-05 PQ suites, the
   KEM-DEM box, and the symmetric primitives they need (HKDF, AES-GCM,
   ChaCha20, Poly1305, ChaCha20-Poly1305)
-- **later** *(planned)*: HashML-DSA (FIPS 204 §5.4 pre-hash), externalMu,
-  FN-DSA (FIPS 206, when final), HQC; the draft HPKE suites track
-  draft-ietf-hpke-pq to RFC status
+- **v0.6.1**: interactive PQ KEM-DEM Box / RFC 9180 HPKE and X.509/PEM/COSE_Key
+  playgrounds in both web & Flutter demos, TS + Dart benchmark harnesses with
+  published ops/sec numbers, npm discoverability keywords, and pub.dev workflow
+  tag-race hardening
+- **later** *(planned)*: per-family npm subpath exports, composite/hybrid
+  signatures, HashML-DSA (FIPS 204 §5.4 pre-hash), externalMu, FN-DSA (FIPS
+  206, when final), HQC; the draft HPKE suites track draft-ietf-hpke-pq to RFC
+  status
 
 ## Key & artifact sizes
 
@@ -542,19 +547,36 @@ vector files.
 ## Performance expectations
 
 Pure JavaScript, no WASM — so expect these orders of magnitude on a modern
-laptop: ML-KEM, ML-DSA and Falcon operations run in milliseconds and are
-comfortable for interactive use (Falcon-1024 keygen takes ~0.6 s — it solves
-a lattice NTRU equation; signing and verification are milliseconds);
-SLH-DSA's fast (`f`) variants take seconds per signature, and the small
-(`s`) variants take minutes — by design, SLH-DSA performs tens of thousands
-of hash operations per signature. Verification is always faster than
-signing. The CG hybrids (MLKEM768-P256, MLKEM1024-P384) add a pure-JS
-NIST-curve scalar multiplication on top of ML-KEM: expect single-digit
-milliseconds per operation for the P-256 set (~3–7 ms) and up to ~13 ms for
-the P-384 set on the same laptop — markedly slower than X-Wing's Montgomery
-ladder, but still comfortable for interactive use. Raw throughput is not the
+laptop: ML-KEM, ML-DSA, hybrid KEMs, and HPKE/box operations run in
+milliseconds and are comfortable for interactive use; Falcon-1024 keygen
+takes a fraction of a second (lattice NTRU equation solve), while signing and
+verification are milliseconds; SLH-DSA's small (`s`) variants take minutes by
+design. Verification is always faster than signing. Raw throughput is not the
 design goal — correctness and auditability are; if you need native-lib speed
-for SLH-DSA today, wait for a WASM-accelerated build.
+today, wait for a WASM-accelerated build.
+
+Measured median throughput on Apple M1, Node.js v25.3.0 (`node scripts/bench-ts.mjs`,
+5 rounds × 700 ms per operation — reproduce locally on your hardware):
+
+| Operation | ops/s | approx. ms/op |
+| --- | ---: | ---: |
+| `sha3_256` (1,024 B) | 2,851 | 0.35 ms |
+| `sha256` (1,024 B) | 189,592 | 0.005 ms |
+| `sha512` (1,024 B) | 86,913 | 0.012 ms |
+| ML-KEM-768 `keygen` / `encapsulate` / `decapsulate` | 485 / 459 / 370 | 2.1 / 2.2 / 2.7 ms |
+| X-Wing (ML-KEM-768 + X25519) `keygen` / `encap` / `decap` | 333 / 252 / 150 | 3.0 / 4.0 / 6.7 ms |
+| MLKEM768-P256 `keygen` / `encap` / `decap` | 333 / 255 / 150 | 3.0 / 3.9 / 6.7 ms |
+| MLKEM1024-P384 `keygen` / `encap` / `decap` | 180 / 128 / 84 | 5.6 / 7.8 / 11.9 ms |
+| ML-DSA-65 `keygen` / `sign` / `verify` | 102 / 37 / 103 | 9.8 / 27.4 / 9.8 ms |
+| SLH-DSA-SHA2-128f `keygen` / `sign` / `verify` | 371 / 16 / 242 | 2.7 / 64.1 / 4.1 ms |
+| Falcon-512 `keygen` / `sign` / `verify` | 6.0 / 399 / 962 | 166.7 / 2.5 / 1.0 ms |
+| RFC 9180 HPKE X25519 + AES-128-GCM `seal` / `open` (1 KiB) | 486 / 496 | 2.1 / 2.0 ms |
+| KEM-DEM Box (MLKEM768-X25519 + AES-256-GCM) `seal` / `open` (1 KiB) | 221 / 138 | 4.5 / 7.3 ms |
+
+The pure-Dart twin (`post_quantum_cryptography`) ships an identical harness
+(`scripts/bench-dart.dart`) and is typically 2–9× faster on lattice/Keccak
+paths on the Dart VM (e.g. ML-KEM-768 keygen ~3,357 ops/s, ML-DSA-65 sign
+~240 ops/s, KEM-DEM Box seal ~313 ops/s on the same machine).
 
 ## Validation regime
 
@@ -732,8 +754,10 @@ final standard.
 
 ## Playground
 
-Try every algorithm in the browser — keys, encapsulation, signatures — no
-install needed: **[Post-Quantum Playground](https://scmwinlinaung.github.io/post-quantum-cryptography/)**
+Try every algorithm in the browser — ML-KEM & hybrid KEMs, the one-call PQ
+KEM-DEM Box & RFC 9180 HPKE, ML-DSA / SLH-DSA / Falcon signatures, X.509
+SPKI/PKCS#8/PEM & COSE_Key encoding inspection, and SHA-3/SHAKE — no install
+needed: **[Post-Quantum Playground](https://scmwinlinaung.github.io/post-quantum-cryptography/)**
 (runs entirely client-side; nothing you generate ever leaves the tab).
 
 ## Buy me a coffee

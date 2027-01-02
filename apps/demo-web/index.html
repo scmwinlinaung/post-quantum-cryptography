@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta
       name="description"
-      content="Interactive playground for post-quantum cryptography: ML-KEM, ML-DSA, SLH-DSA, X-Wing, SHA-3 — running entirely in your browser."
+      content="Interactive playground for post-quantum cryptography: ML-KEM, ML-DSA, SLH-DSA, Falcon, X-Wing & CG hybrids, RFC 9180 HPKE + PQ KEM-DEM Box, X.509/PEM & COSE_Key, SHA-3 — running entirely in your browser."
     />
     <title>Post-Quantum Playground — @winlinaung/post-quantum</title>
     <link rel="stylesheet" href="/src/style.css" />
@@ -15,8 +15,9 @@
       <h1>Post-Quantum Playground</h1>
       <p class="tagline">
         Interactive demo for <code>@winlinaung/post-quantum</code> — ML-KEM
-        (FIPS 203), ML-DSA (FIPS 204), SLH-DSA (FIPS 205), X-Wing hybrid and
-        SHA-3/SHAKE (FIPS 202).
+        (FIPS 203), ML-DSA (FIPS 204), SLH-DSA (FIPS 205), Falcon, X-Wing &amp;
+        CG hybrids, RFC 9180 HPKE + PQ KEM-DEM Box, X.509 SPKI/PKCS#8/PEM &amp;
+        COSE_Key, and SHA-3/SHAKE.
       </p>
       <p class="privacy-note">
         🔒 Everything runs locally in your browser. Keys and messages never
@@ -24,8 +25,8 @@
       </p>
       <p class="demo-note">
         <button id="play-demo" class="primary">▶ Play the demo</button>
-        <span class="demo-hint">walks through key encapsulation and signing
-        end-to-end — fresh keys on every run</span>
+        <span class="demo-hint">walks through KEM, PQ KEM-DEM Box, and ML-DSA
+        signing end-to-end — fresh keys on every run</span>
       </p>
     </header>
 
@@ -56,6 +57,32 @@
           </div>
         </div>
         <div id="kem-out" class="out"></div>
+      </section>
+
+      <section id="box" class="panel">
+        <h2>PQ KEM-DEM Box &amp; HPKE <span class="spec">draft-ietf-hpke-pq-05 · RFC 9180</span></h2>
+        <p class="hint">
+          One-call post-quantum authenticated encryption (<code>hpkeBoxSeal</code>
+          over MLKEM768-X25519 + HKDF-SHA256 + AES-256-GCM). Takes no randomness
+          parameter — every seal draws a fresh ephemeral key, and any tampered
+          byte fails closed.
+        </p>
+        <div class="controls">
+          <label class="grow">Plaintext
+            <textarea id="box-msg" rows="2">Post-quantum sealed box — fresh ephemeral randomness on every call.</textarea>
+          </label>
+          <label class="grow">Associated data (AAD, authenticated but unencrypted)
+            <input id="box-aad" type="text" value="demo-envelope-v1" />
+          </label>
+          <div class="buttons">
+            <button id="box-keygen" class="primary">1 · Recipient keypair</button>
+            <button id="box-seal" disabled>2 · Seal &amp; Pack</button>
+            <button id="box-open" disabled>3 · Unpack &amp; Open</button>
+            <button id="box-tamper" disabled class="danger">4 · Tamper blob, open</button>
+            <button id="hpke-rfc-run">Run RFC 9180 X25519 HPKE</button>
+          </div>
+        </div>
+        <div id="box-out" class="out"></div>
       </section>
 
       <section id="sign" class="panel">
@@ -110,11 +137,48 @@
         <div id="dsa-out" class="out"></div>
       </section>
 
+      <section id="encodings" class="panel">
+        <h2>Key encodings <span class="spec">RFC 9935 · RFC 9881 · RFC 9964 · RFC 7468</span></h2>
+        <p class="hint">
+          Strict canonical X.509 SPKI, PKCS#8 OneAsymmetricKey, PEM, and (for
+          ML-DSA) RFC 9964 COSE_Key encoders &amp; decoders. Decoders reject
+          trailing bytes, non-canonical lengths, and inconsistent seed/expanded
+          pairs.
+        </p>
+        <div class="controls">
+          <label>Algorithm
+            <select id="enc-select">
+              <option value="ml-kem512">ML-KEM-512 (FIPS 203)</option>
+              <option value="ml-kem768" selected>ML-KEM-768 (FIPS 203)</option>
+              <option value="ml-kem1024">ML-KEM-1024 (FIPS 203)</option>
+              <option value="ml-dsa44">ML-DSA-44 (FIPS 204 + COSE)</option>
+              <option value="ml-dsa65">ML-DSA-65 (FIPS 204 + COSE)</option>
+              <option value="ml-dsa87">ML-DSA-87 (FIPS 204 + COSE)</option>
+            </select>
+          </label>
+          <label>PKCS#8 form
+            <select id="enc-form">
+              <option value="seed" selected>seed (v1 / compact)</option>
+              <option value="expanded">expanded (v1)</option>
+              <option value="both">both (seed + expanded, §8.2 check)</option>
+            </select>
+          </label>
+          <div class="buttons">
+            <button id="enc-gen" class="primary">1 · Generate &amp; Encode</button>
+            <button id="enc-roundtrip" disabled>2 · Decode &amp; Verify</button>
+            <button id="enc-tamper" disabled class="danger">3 · Tamper DER &amp; Decode</button>
+          </div>
+        </div>
+        <div id="enc-out" class="out"></div>
+      </section>
+
       <section id="hash" class="panel">
         <h2>SHA-3 / SHAKE <span class="spec">FIPS 202</span></h2>
         <p class="hint">
-          The hashes this whole library is built on. SHA-3 digests are
-          fixed-width; SHAKE XOFs squeeze any requested length.
+          The hashes this whole library is built on (owned SHA-2, HMAC,
+          TurboSHAKE, AES-GCM, ChaCha20-Poly1305, and HKDF ship in the same
+          package). SHA-3 digests are fixed-width; SHAKE XOFs squeeze any
+          requested length.
         </p>
         <div class="controls">
           <label>Algorithm

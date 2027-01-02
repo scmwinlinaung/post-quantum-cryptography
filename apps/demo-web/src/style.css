@@ -233,6 +233,32 @@ button.danger:hover:not(:disabled) {
   color: var(--muted);
 }
 
+.pem {
+  font-family: var(--mono);
+  font-size: 0.75rem;
+  color: var(--text);
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 8px 10px;
+  margin: 6px 0 0;
+  overflow-x: auto;
+  max-height: 140px;
+  white-space: pre;
+}
+
+.plain-out {
+  font-family: var(--mono);
+  font-size: 0.82rem;
+  color: var(--text);
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 6px 10px;
+  margin-top: 6px;
+  word-break: break-word;
+}
+
 .table-wrap {
   overflow-x: auto;
 }
